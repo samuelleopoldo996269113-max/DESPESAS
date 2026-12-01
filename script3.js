@@ -110,7 +110,8 @@ function renderViewPanel() {
       text.textContent = t("v_" + key);
       const left = document.createElement("span");
       left.style.cssText = "display:flex;align-items:center;";
-      left.append(text, infoButton(key));
+      left.append(text);
+      attachInfo(left, key, "hold");
 
       const input = document.createElement("input");
       input.type = "checkbox";
@@ -1485,7 +1486,7 @@ const INFO_PT = {
   currency: ["Moeda", "Escolhe como os valores aparecem: Real, Dólar, Euro ou Peso mexicano. Em Automática, o app usa a moeda do idioma.\n\nSó muda o símbolo e o formato: os valores não são convertidos."],
   mode: ["Modo", "Escolhe entre o visual claro e o escuro. O escuro costuma cansar menos a vista à noite."],
   color: ["Cor do aplicativo", "Troca a cor de destaque do app entre azul e rosa."],
-  view: ["Exibição", "Escolha o que aparece na tela principal, nos avisos e nos extras.\n\nDesligar só esconde: seus dados continuam guardados e você liga de novo quando quiser. Toque no ⓘ de cada linha para ver o que ela faz."],
+  view: ["Exibição", "Escolha o que aparece na tela principal, nos avisos e nos extras.\n\nDesligar só esconde: seus dados continuam guardados e você liga de novo quando quiser. Segure o dedo sobre uma linha para ver o que ela faz. Nas outras telas, toque no nome da função (ou segure o dedo, quando for um botão)."],
   soon: ["Avisar vencimentos com antecedência", "Define quantos dias antes de uma conta vencer o aviso amarelo aparece: 1, 2 ou 3 dias."],
   cards: ["Cartões de crédito", "Cadastre até 10 cartões.\n\nDia do vencimento: as compras do mês caem juntas nesse dia. Vazio = vale a data de cada compra.\n\nMês seguinte / Mesmo mês: diz se a fatura vence no mês seguinte ao da compra ou no mesmo mês.\n\nAo excluir um cartão, as compras dele passam para outro cartão."],
   initial: ["Saldo inicial da carteira", "Quanto dinheiro você já tinha na carteira antes de começar a usar o app. É o ponto de partida da conta da Carteira."],
@@ -1532,17 +1533,39 @@ function infoButton(key) {
 }
 
 /* Coloca o ⓘ ao lado de um elemento fixo da tela (o elemento continua o mesmo, então os textos seguem sendo traduzidos). */
-function wrapWithInfo(id, key, grow) {
-  const el = document.getElementById(id);
-  if (!el || !el.parentNode || el.dataset.info) return;
-  const wrap = document.createElement("div");
-  wrap.style.cssText = "display:flex!important;flex-direction:row!important;justify-content:flex-start!important;text-align:left!important;" +
-    (grow ? "align-items:center;width:100%;padding-right:10px;" : (id.startsWith("lblSettings") ? "align-items:flex-end;" : "align-items:" + (["lblTotal", "lblRemaining", "lblWallet", "lblCard", "lblSort"].includes(id) ? "center" : "flex-end") + ";"));
-  el.parentNode.insertBefore(wrap, el);
-  wrap.appendChild(el);
-  if (grow) { el.style.setProperty("flex", "1 1 0", "important"); el.style.setProperty("width", "auto", "important"); el.style.minWidth = "0"; }
-  wrap.appendChild(infoButton(key));
+/* Sem bolinha: toque no nome da função para ler a explicação ("tap"), ou segure o dedo sobre botões e linhas que já têm outra ação ("hold"). */
+function attachInfo(el, key, mode) {
+  if (!el || el.dataset.info) return;
   el.dataset.info = "1";
+
+  if (mode === "tap") {
+    el.style.cursor = "pointer";
+    el.addEventListener("click", event => {
+      event.preventDefault();
+      event.stopPropagation();
+      openInfo(key);
+    });
+    return;
+  }
+
+  let timer = null, sx = 0, sy = 0, fired = false;
+  const stop = () => { if (timer) { clearTimeout(timer); timer = null; } };
+  el.addEventListener("pointerdown", event => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    fired = false; sx = event.clientX; sy = event.clientY;
+    stop();
+    timer = setTimeout(() => { timer = null; fired = true; openInfo(key); }, 550);
+  });
+  el.addEventListener("pointermove", event => { if (timer && Math.hypot(event.clientX - sx, event.clientY - sy) > 10) stop(); });
+  ["pointerup", "pointercancel", "pointerleave"].forEach(name => el.addEventListener(name, stop));
+  el.addEventListener("contextmenu", event => event.preventDefault());
+  el.addEventListener("click", event => {
+    if (fired) { fired = false; event.preventDefault(); event.stopPropagation(); }
+  }, true);
+}
+
+function wrapWithInfo(id, key, grow) {
+  attachInfo(document.getElementById(id), key, grow ? "hold" : "tap");
 }
 
 (function installInfoButtons() {
