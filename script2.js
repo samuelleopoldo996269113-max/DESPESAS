@@ -1067,7 +1067,14 @@ function sanitizePriv(raw) {
       if (!m || typeof m.month !== "string" || !/^\d{4}-\d{2}$/.test(m.month) || !Array.isArray(m.ids)) return;
       const ids = [...new Set(m.ids.filter(id => typeof id === "string" && id))];
       if (ids.length < 2) return;
-      out.merges.push({ id: typeof m.id === "string" && m.id ? m.id : crypto.randomUUID(), month: m.month, ids });
+      const g = { id: typeof m.id === "string" && m.id ? m.id : crypto.randomUUID(), month: m.month, ids };
+      const ym = /^\d{4}-\d{2}$/;
+      if (typeof m.from === "string" && ym.test(m.from)) {
+        g.from = m.from;
+        if (typeof m.to === "string" && ym.test(m.to)) g.to = m.to;
+        if (Array.isArray(m.skip)) g.skip = m.skip.filter(k => typeof k === "string" && ym.test(k));
+      }
+      out.merges.push(g);
     });
   }
   return out;

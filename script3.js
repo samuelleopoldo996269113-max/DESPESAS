@@ -1254,6 +1254,9 @@ function renderPlanPage(box, overlay) {
 document.getElementById("planButton").addEventListener("click", openPlanPage);
 function applyPlanLabels() { setText("planButtonText", t("planBtn")); }
 
+Object.assign(I18N.pt, { mergeJoinAsk: "Juntar", mergeJoinText: "Juntar também nos meses seguintes?", mergeFwdYes: "Sim, todos os meses", mergeFwdNo: "Não, só este mês", mergeSplitAsk: "Separar", mergeSplitText: "Separar também nos meses seguintes?" });
+Object.assign(I18N.en, { mergeJoinAsk: "Group", mergeJoinText: "Also group in the following months?", mergeFwdYes: "Yes, every month", mergeFwdNo: "No, this month only", mergeSplitAsk: "Split", mergeSplitText: "Also split in the following months?" });
+Object.assign(I18N.es, { mergeJoinAsk: "Juntar", mergeJoinText: "¿Juntar también en los meses siguientes?", mergeFwdYes: "Sí, todos los meses", mergeFwdNo: "No, solo este mes", mergeSplitAsk: "Separar", mergeSplitText: "¿Separar también en los meses siguientes?" });
 Object.assign(I18N.pt, { prefsTitle: "Preferências" });
 Object.assign(I18N.en, { prefsTitle: "Preferences" });
 Object.assign(I18N.es, { prefsTitle: "Preferencias" });
@@ -1451,9 +1454,20 @@ Object.assign(I18N.es, {
 });
 
 /* Junta é só visual: os totais, a carteira e os avisos continuam contando cada item. */
+function prevMonthKey(key) {
+  const [y, m] = key.split("-").map(Number);
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
+}
+
+/* Grupo vale no mês: só nele, ou (se for fixo) de "from" em diante, até "to", menos os meses em "skip". */
+function mergeActiveIn(m, key) {
+  if (!m.from) return m.month === key;
+  return m.from <= key && (!m.to || key <= m.to) && !(m.skip || []).includes(key);
+}
+
 function mergesOfMonth() {
   const key = monthKey(currentDate);
-  return (priv.merges || []).filter(m => m.month === key);
+  return (priv.merges || []).filter(m => mergeActiveIn(m, key));
 }
 
 /* Troca os itens juntos por uma linha só, no lugar do primeiro deles. */
@@ -1608,18 +1622,43 @@ function mergedOptions(group) {
 }
 
 function copyMerges() {
-  return (priv.merges || []).map(m => ({ ...m, ids: [...m.ids] }));
+  return (priv.merges || []).map(m => ({ ...m, ids: [...m.ids], skip: m.skip ? [...m.skip] : undefined }));
+}
+
+/* Pergunta se vale também para os meses seguintes. cb(true|false); Cancelar não chama nada. */
+function askForward(title, text, cb) {
+  const { overlay, menu } = showModal(title, text);
+  addModalButton(menu, t("mergeFwdYes"), () => { overlay.remove(); cb(true); });
+  addModalButton(menu, t("mergeFwdNo"), () => { overlay.remove(); cb(false); });
+  addModalButton(menu, t("cancel"), () => overlay.remove(), "cancel-action");
+}
+
+/* Tira o grupo do mês (e dos seguintes, se forward). */
+function cutMerge(m, month, forward) {
+  if (!m.from) { priv.merges = priv.merges.filter(x => x !== m); return; }
+  if (forward) {
+    if (m.from >= month) priv.merges = priv.merges.filter(x => x !== m);
+    else m.to = prevMonthKey(month);
+  } else {
+    m.skip = [...new Set([...(m.skip || []), month])];
+  }
 }
 
 /* Junta os dois lados num grupo só (grupo + grupo vira um grupo maior, sem limite). */
 function joinItems(dragIds, targetIds) {
+  askForward(t("mergeJoinAsk"), t("mergeJoinText"), forward => doJoin(dragIds, targetIds, forward));
+}
+
+function doJoin(dragIds, targetIds, forward) {
   const month = monthKey(currentDate);
   const before = copyMerges();
   const all = new Set([...targetIds, ...dragIds]);
-  const touching = priv.merges.filter(m => m.month === month && m.ids.some(id => all.has(id)));
+  const touching = priv.merges.filter(m => mergeActiveIn(m, month) && m.ids.some(id => all.has(id)));
   touching.forEach(m => m.ids.forEach(id => all.add(id)));
-  priv.merges = priv.merges.filter(m => !touching.includes(m));
-  priv.merges.push({ id: crypto.randomUUID(), month, ids: [...all] });
+  touching.forEach(m => cutMerge(m, month, forward));
+  const g = { id: crypto.randomUUID(), month, ids: [...all] };
+  if (forward) g.from = month;
+  priv.merges.push(g);
   saveData();
   render();
   showUndoToast(t("mergeDone"), () => { priv.merges = before; saveData(); render(); });
@@ -1627,11 +1666,27 @@ function joinItems(dragIds, targetIds) {
 
 /* ids = null separa o grupo inteiro; senão tira só esses itens. */
 function splitMerge(merge, ids) {
-  const before = copyMerges();
   const current = priv.merges.find(m => m.id === merge.id);
   if (!current) return;
-  if (ids) current.ids = current.ids.filter(id => !ids.includes(id));
-  if (!ids || current.ids.length < 2) priv.merges = priv.merges.filter(m => m !== current);
+  if (!current.from) { doSplit(current, ids, false); return; }
+  askForward(t("mergeSplitAsk"), t("mergeSplitText"), forward => doSplit(current, ids, forward));
+}
+
+function doSplit(current, ids, forward) {
+  const month = monthKey(currentDate);
+  const before = copyMerges();
+  if (!current.from) {
+    if (ids) current.ids = current.ids.filter(id => !ids.includes(id));
+    if (!ids || current.ids.length < 2) priv.merges = priv.merges.filter(m => m !== current);
+  } else {
+    const rest = ids ? current.ids.filter(id => !ids.includes(id)) : [];
+    cutMerge(current, month, forward);
+    if (rest.length >= 2) {
+      const g = { id: crypto.randomUUID(), month, ids: rest };
+      if (forward) g.from = month;
+      priv.merges.push(g);
+    }
+  }
   saveData();
   render();
   showUndoToast(t(ids ? "mergeSplitDone" : "mergeSplitAllDone"), () => { priv.merges = before; saveData(); render(); });
