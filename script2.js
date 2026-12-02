@@ -813,10 +813,10 @@ function buildCsv() {
       const category = tx.type === "income" ? "" : categoryName(cat);
       let status;
       if (tx.type === "income") status = tx.date <= today ? t("received") : t("planned");
-      else if (tx.repeat === "monthly") status = t("csvMonthly");
+      else if (tx.repeat === "monthly") status = tx.yearly ? t("repYearly") : t("csvMonthly");
       else status = tx.paid ? t("paid") : t("pending");
 
-      const repeat = tx.repeat === "monthly" ? t("repMonthly") : tx.repeat === "installments" ? t("repInstallments") : t("repNone");
+      const repeat = tx.repeat === "monthly" ? (tx.yearly ? t("repYearly") : t("repMonthly")) : tx.repeat === "installments" ? t("repInstallments") : t("repNone");
 
       return [
         csvDateText(tx.date),

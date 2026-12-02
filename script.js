@@ -53,7 +53,7 @@ const I18N = {
     typeError: "Escolha despesa, entrada ou cartão.",
     description: "Descrição", descPlaceholder: "Ex.: Luz",
     amount: "Valor", date: "Data", repeat: "Repetição",
-    repNone: "Não repetir", repMonthly: "Repetir todo mês", repInstallments: "Parcelar",
+    repNone: "Não repetir", repMonthly: "Repetir todo mês", repInstallments: "Parcelar", repYearly: "Repetir todo ano",
     count: "Quantidade de parcelas", save: "Salvar", cancel: "Cancelar",
     settings: "Configurações", language: "Idioma", mode: "Modo",
     light: "Claro", dark: "Escuro", appColor: "Cor do aplicativo",
@@ -86,7 +86,7 @@ const I18N = {
     typeError: "Choose expense, income or card.",
     description: "Description", descPlaceholder: "E.g.: Electricity",
     amount: "Amount", date: "Date", repeat: "Repeat",
-    repNone: "Do not repeat", repMonthly: "Repeat every month", repInstallments: "Installments",
+    repNone: "Do not repeat", repMonthly: "Repeat every month", repInstallments: "Installments", repYearly: "Repeat every year",
     count: "Number of installments", save: "Save", cancel: "Cancel",
     settings: "Settings", language: "Language", mode: "Mode",
     light: "Light", dark: "Dark", appColor: "App color",
@@ -119,7 +119,7 @@ const I18N = {
     typeError: "Elige gasto, ingreso o tarjeta.",
     description: "Descripción", descPlaceholder: "Ej.: Luz",
     amount: "Valor", date: "Fecha", repeat: "Repetición",
-    repNone: "No repetir", repMonthly: "Repetir cada mes", repInstallments: "Pagar en cuotas",
+    repNone: "No repetir", repMonthly: "Repetir cada mes", repInstallments: "Pagar en cuotas", repYearly: "Repetir cada año",
     count: "Número de cuotas", save: "Guardar", cancel: "Cancelar",
     settings: "Configuración", language: "Idioma", mode: "Modo",
     light: "Claro", dark: "Oscuro", appColor: "Color de la app",
@@ -265,6 +265,7 @@ function applyLanguage() {
   repeat.options[0].textContent = t("repNone");
   repeat.options[1].textContent = t("repMonthly");
   repeat.options[2].textContent = t("repInstallments");
+  repeat.options[3].textContent = t("repYearly");
 
   document.getElementById("languageSelect").value = settings.lang;
   applyCardSettings();
@@ -342,6 +343,7 @@ function getMonthTransactions(forDate = currentDate) {
 
       if (tx.repeat === "monthly") {
         if (srcKey < tx.date.substring(0, 7)) return;
+        if (tx.yearly && srcKey.slice(5) !== tx.date.slice(5, 7)) return;
         result.push({
           ...tx,
           date: due,
@@ -358,6 +360,7 @@ function getMonthTransactions(forDate = currentDate) {
 
     if (tx.repeat === "monthly") {
       if (selectedMonth < tx.date.substring(0, 7)) return;
+      if (tx.yearly && ((Number(selectedMonth.slice(0, 4)) - Number(tx.date.slice(0, 4))) * 12 + Number(selectedMonth.slice(5)) - Number(tx.date.slice(5, 7))) % 12 !== 0) return;
 
       const start = new Date(tx.date + "T12:00:00");
       const difference =
@@ -513,7 +516,7 @@ function projectedWallet() {
         } else {
           paid += amountForMonth(tx, key);
         }
-        index++;
+        index += tx.yearly ? 12 : 1;
         occurrence = addMonths(start, index);
       }
     } else if (tx.date <= cutoff) {
@@ -558,7 +561,7 @@ function updateSummary(items) {
           wallet -= Math.min((tx.partialMonths || {})[key] || 0, amountForMonth(tx, key));
         }
 
-        index++;
+        index += tx.yearly ? 12 : 1;
         occurrence = addMonths(start, index);
       }
     } else {
@@ -610,7 +613,7 @@ function getOverdueExpenses() {
           overdue.push({ description: tx.description, amount: Math.max(0, amountForMonth(tx, key) - ((tx.partialMonths || {})[key] || 0)), date: day });
         }
 
-        index++;
+        index += tx.yearly ? 12 : 1;
         occurrence = addMonths(start, index);
       }
     } else if (!tx.paid && tx.date < today) {
@@ -642,7 +645,7 @@ function getOverdueIncomes() {
         if (day < today && (tx.notReceivedMonths || []).includes(key)) {
           late.push({ description: tx.description, amount: amountForMonth(tx, key), date: day });
         }
-        index++;
+        index += tx.yearly ? 12 : 1;
         occurrence = addMonths(start, index);
       }
     } else if (tx.notReceived && tx.date < today) {
@@ -1133,7 +1136,9 @@ form.addEventListener("submit", event => {
   const description = document.getElementById("description").value.trim();
   const amount = amountCents / 100;
   const date = document.getElementById("dueDate").value;
-  const repeat = document.getElementById("repeat").value;
+  const repeatChoice = document.getElementById("repeat").value;
+  const yearly = repeatChoice === "yearly";
+  const repeat = yearly ? "monthly" : repeatChoice;
   const count = Number(document.getElementById("count").value);
   const category = type === "income" ? undefined : (document.getElementById("category").value || "geral");
   const cardId = (type === "card" && settings.cards.length > 1) ? document.getElementById("cardSelect").value : undefined;
@@ -1174,6 +1179,7 @@ form.addEventListener("submit", event => {
       amount,
       date,
       repeat,
+      ...(yearly ? { yearly: true } : {}),
       paid: false,
       paidMonths: [],
       category,

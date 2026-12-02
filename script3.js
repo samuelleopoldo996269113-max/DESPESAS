@@ -1340,7 +1340,7 @@ function walletBreakdown() {
         else if ((tx.paidMonths || []).includes(key)) add(shown, tx, amountForMonth(tx, key), -1);
         else if (((tx.partialMonths || {})[key] || 0) > 0) add(shown, tx, Math.min(tx.partialMonths[key], amountForMonth(tx, key)), -1);
 
-        index++;
+        index += tx.yearly ? 12 : 1;
         occurrence = addMonths(start, index);
       }
     } else {
