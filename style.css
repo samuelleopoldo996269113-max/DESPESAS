@@ -757,11 +757,15 @@ body.dragging, body.dragging * { user-select: none; -webkit-user-select: none; }
 .action-menu .merge-open.done { background: #20a34a; }
 
 /* LISTA DE ITENS ATIVÁVEIS RECOLHIDA */
-#lblView.view-toggle {
-  display: flex; align-items: center; justify-content: space-between;
-  margin: 14px 0 6px; padding: 12px; border: 1px solid var(--border); border-radius: 10px;
+.set-toggle {
+  display: flex !important; align-items: center; justify-content: space-between;
+  margin: 12px 0 6px !important; padding: 12px; border: 1px solid var(--border); border-radius: 10px;
   background: var(--bg); cursor: pointer; user-select: none;
 }
+.set-toggle::after { content: "▾"; margin-left: 10px; color: var(--muted); }
+.set-toggle.open::after { content: "▴"; }
+.set-group[hidden] { display: none; }
+.set-group { padding-bottom: 4px; }
 
 /* PÁGINA DE PLANEJAMENTO */
 .plan-page { align-items: flex-start; padding: 0; background: var(--bg); overflow-y: auto; }

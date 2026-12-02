@@ -95,8 +95,9 @@ function applyViewListOpen() {
   const help = document.getElementById("viewHelp");
   const box = document.getElementById("viewList");
   if (!label || !box) return;
-  label.classList.add("view-toggle");
-  label.textContent = t("viewTitle") + "  " + (viewListOpen ? "▴" : "▾");
+  label.classList.add("set-toggle");
+  label.classList.toggle("open", viewListOpen);
+  label.textContent = t("viewTitle");
   label.setAttribute("role", "button");
   label.setAttribute("aria-expanded", String(viewListOpen));
   if (help) help.hidden = !viewListOpen;
@@ -555,6 +556,7 @@ function applyExtraLabels() {
   renderViewPanel();
   renderSoonDays();
   fillSortSelect();
+  setText("lblPrefs", t("prefsTitle"));
   setText("lblNote", t("noteLabel"));
   setText("lblCardField", t("cardField"));
   fillCurrencySelect();
@@ -1252,6 +1254,9 @@ function renderPlanPage(box, overlay) {
 document.getElementById("planButton").addEventListener("click", openPlanPage);
 function applyPlanLabels() { setText("planButtonText", t("planBtn")); }
 
+Object.assign(I18N.pt, { prefsTitle: "Preferências" });
+Object.assign(I18N.en, { prefsTitle: "Preferences" });
+Object.assign(I18N.es, { prefsTitle: "Preferencias" });
 Object.assign(I18N.pt, { mergeReceiveAll: "Marcar todas como recebidas", mergeUnpayAll: "Marcar todas como pendentes", mergeNotReceiveAll: "Marcar todas como não recebidas", mergeReceivedOf: "{p} de {n} recebidas" });
 Object.assign(I18N.en, { mergeReceiveAll: "Mark all as received", mergeUnpayAll: "Mark all as pending", mergeNotReceiveAll: "Mark all as not received", mergeReceivedOf: "{p} of {n} received" });
 Object.assign(I18N.es, { mergeReceiveAll: "Marcar todas como recibidas", mergeUnpayAll: "Marcar todas como pendientes", mergeNotReceiveAll: "Marcar todas como no recibidas", mergeReceivedOf: "{p} de {n} recibidas" });
@@ -1879,6 +1884,56 @@ function attachInfo(el, key, mode) {
 function wrapWithInfo(id, key, grow) {
   attachInfo(document.getElementById(id), key, grow ? "hold" : "tap");
 }
+
+/* Seções das Configurações recolhidas numa linha só (toque para abrir). */
+(function installSettingsGroups() {
+  const $ = id => document.getElementById(id);
+  const menu = document.querySelector("#settingsOverlay .settings-menu");
+  if (!menu || !$("lblLanguage")) return;
+
+  function range(fromId, toId) {
+    const list = [];
+    for (let el = $(fromId); el; el = el.nextElementSibling) {
+      list.push(el);
+      if (el.id === toId) break;
+    }
+    return list;
+  }
+
+  function makeGroup(header, elements, infoKey) {
+    header.classList.add("set-toggle");
+    header.setAttribute("role", "button");
+    header.setAttribute("aria-expanded", "false");
+    const wrap = document.createElement("div");
+    wrap.className = "set-group";
+    wrap.hidden = true;
+    header.after(wrap);
+    elements.forEach(el => wrap.appendChild(el));
+    header.addEventListener("click", () => {
+      wrap.hidden = !wrap.hidden;
+      header.classList.toggle("open", !wrap.hidden);
+      header.setAttribute("aria-expanded", String(!wrap.hidden));
+    });
+    if (infoKey) attachInfo(header, infoKey, "hold");
+    return wrap;
+  }
+
+  /* Preferências: idioma, moeda, modo, cor, aviso de vencimento e saldo inicial */
+  const prefs = document.createElement("label");
+  prefs.id = "lblPrefs";
+  prefs.textContent = "Preferências";
+  $("lblLanguage").before(prefs);
+  const prefsItems = range("lblLanguage", "lblColor");
+  const colorRow = $("lblColor").nextElementSibling;
+  if (colorRow) prefsItems.push(colorRow);
+  const prefsWrap = makeGroup(prefs, prefsItems, null);
+  ["lblSoon", "soonDaysRow", "lblInitial", "initialBalanceInput", "initialHelp"].forEach(id => { if ($(id)) prefsWrap.appendChild($(id)); });
+
+  makeGroup($("lblCustomCats"), range("customCatList", "addCatButton"), "customCats");
+  makeGroup($("lblProtect"), range("protectInfo", "shortcutButton"), "protect");
+  makeGroup($("lblBackup"), range("exportButton", "backupInfo"), "backup");
+  makeGroup($("lblSnap"), range("snapHelp", "wipeButton"), "snap");
+})();
 
 (function installViewToggle() {
   const label = document.getElementById("lblView");

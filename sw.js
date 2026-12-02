@@ -1,4 +1,4 @@
-const CACHE = "minhas-despesas-v31";
+const CACHE = "minhas-despesas-v32";
 const FILES = [
   "./",
   "./index.html",
