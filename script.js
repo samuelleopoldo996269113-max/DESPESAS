@@ -347,13 +347,14 @@ function getMonthTransactions(forDate = currentDate) {
         result.push({
           ...tx,
           date: due,
+          buyDate: srcKey + "-" + String(Math.min(Number(tx.date.slice(8, 10)), new Date(src.getFullYear(), src.getMonth() + 1, 0).getDate())).padStart(2, "0"),
           amount: amountForMonth(tx, selectedMonth),
           originalId: tx.id,
           paid: (tx.paidMonths || []).includes(selectedMonth),
           partial: (tx.partialMonths || {})[selectedMonth] || 0
         });
       } else if (tx.date.substring(0, 7) === srcKey) {
-        result.push({ ...tx, date: due, originalId: tx.id });
+        result.push({ ...tx, date: due, buyDate: tx.date, originalId: tx.id });
       }
       return;
     }
@@ -432,6 +433,9 @@ function render() {
     const date = document.createElement("div");
     date.className = "tx-date";
     date.textContent = formatDate(tx.date);
+    if (tx.type === "card" && tx.buyDate && tx.buyDate !== tx.date) {
+      date.textContent += " · " + t("cardBoughtOn").replace("{d}", formatDate(tx.buyDate));
+    }
     if ((tx.type === "expense" || tx.type === "card") && tx.category && tx.category !== "geral" && CATEGORY_BY_KEY[tx.category]) {
       date.textContent += " · " + CATEGORY_BY_KEY[tx.category].emoji + " " + categoryName(CATEGORY_BY_KEY[tx.category]);
     }

@@ -593,6 +593,7 @@ Object.assign(I18N.pt, {
   invoiceLabel: "💳 Fatura do cartão", invoicePaidLabel: "💳 Fatura paga", invoiceCount: "{n} compra(s)",
   invoicePay: "Pagar fatura", invoiceConfirmTitle: "Pagar a fatura?", invoiceYes: "Sim, pagar",
   invoiceDone: "{n} compra(s) do cartão marcadas como pagas.",
+  cardBoughtOn: "🛒 compra em {d}", invoiceDetailTitle: "💳 Compras da fatura", invoiceDetailSub: "Compras de {m} · vence em {d}", invoiceTotal: "Total: {v}", invoiceTapHint: "Toque numa compra para abrir.", invoiceClose: "Fechar",
   exportCsv: "Exportar planilha (CSV)",
   csvDate: "Data", csvDesc: "Descrição", csvType: "Tipo", csvCategory: "Categoria", csvAmount: "Valor",
   csvStatus: "Situação", csvRepeat: "Repetição", csvMonthly: "Mensal"
@@ -603,6 +604,7 @@ Object.assign(I18N.en, {
   invoiceLabel: "💳 Card bill", invoicePaidLabel: "💳 Card bill paid", invoiceCount: "{n} purchase(s)",
   invoicePay: "Pay bill", invoiceConfirmTitle: "Pay the bill?", invoiceYes: "Yes, pay",
   invoiceDone: "{n} card purchase(s) marked as paid.",
+  cardBoughtOn: "🛒 bought {d}", invoiceDetailTitle: "💳 Bill purchases", invoiceDetailSub: "Purchases from {m} · due {d}", invoiceTotal: "Total: {v}", invoiceTapHint: "Tap a purchase to open it.", invoiceClose: "Close",
   exportCsv: "Export spreadsheet (CSV)",
   csvDate: "Date", csvDesc: "Description", csvType: "Type", csvCategory: "Category", csvAmount: "Amount",
   csvStatus: "Status", csvRepeat: "Repeat", csvMonthly: "Monthly"
@@ -613,6 +615,7 @@ Object.assign(I18N.es, {
   invoiceLabel: "💳 Factura de la tarjeta", invoicePaidLabel: "💳 Factura pagada", invoiceCount: "{n} compra(s)",
   invoicePay: "Pagar factura", invoiceConfirmTitle: "¿Pagar la factura?", invoiceYes: "Sí, pagar",
   invoiceDone: "{n} compra(s) de la tarjeta marcadas como pagadas.",
+  cardBoughtOn: "🛒 compra el {d}", invoiceDetailTitle: "💳 Compras de la factura", invoiceDetailSub: "Compras de {m} · vence el {d}", invoiceTotal: "Total: {v}", invoiceTapHint: "Toca una compra para abrirla.", invoiceClose: "Cerrar",
   exportCsv: "Exportar hoja de cálculo (CSV)",
   csvDate: "Fecha", csvDesc: "Descripción", csvType: "Tipo", csvCategory: "Categoría", csvAmount: "Valor",
   csvStatus: "Estado", csvRepeat: "Repetición", csvMonthly: "Mensual"
@@ -720,14 +723,55 @@ function updateInvoiceBar() {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = t("invoicePay");
-      button.addEventListener("click", () => confirmPayInvoice(card.id));
+      button.addEventListener("click", event => { event.stopPropagation(); confirmPayInvoice(card.id); });
       bar.appendChild(button);
     }
+
+    bar.classList.add("clicavel");
+    bar.addEventListener("click", () => showInvoiceDetails(card, mine));
 
     wrap.appendChild(bar);
   });
 
   wrap.hidden = !wrap.children.length;
+}
+
+/* Toca na fatura: mostra cada compra separada, com a data em que foi feita. Não junta nada. */
+function showInvoiceDetails(card, list) {
+  if (document.querySelector(".action-overlay:not(#settingsOverlay)")) return;
+  if (!document.getElementById("settingsOverlay").hidden) return;
+
+  const items = [...list].sort((a, b) => (a.buyDate || a.date).localeCompare(b.buyDate || b.date));
+  const months = [...new Set(items.map(tx => (tx.buyDate || tx.date).slice(0, 7)))].map(key => {
+    const [y, m] = key.split("-").map(Number);
+    return new Date(y, m - 1, 1, 12).toLocaleDateString(I18N[settings.lang].locale, { month: "long", year: "numeric" });
+  });
+  const title = t("invoiceDetailTitle") + (settings.cards.length > 1 ? " " + card.name : "");
+  const sub = t("invoiceDetailSub").replace("{m}", months.join(", ")).replace("{d}", formatDate(items[0].date));
+  const { overlay, menu } = showModal(title, sub);
+
+  const hint = document.createElement("p");
+  hint.textContent = t("invoiceTapHint");
+  menu.appendChild(hint);
+
+  items.forEach(tx => {
+    const line = document.createElement("div");
+    line.className = "merge-item";
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "merge-open card" + (tx.paid ? " done" : "");
+    open.textContent = `${tx.description}\n- ${money(tx.amount)} · ${t("cardBoughtOn").replace("{d}", formatDate(tx.buyDate || tx.date))} · ${tx.paid ? t("paid") : t("pending")}`;
+    open.addEventListener("click", () => { overlay.remove(); transactionOptions(tx); });
+    line.appendChild(open);
+    menu.appendChild(line);
+  });
+
+  const total = document.createElement("p");
+  total.className = "invoice-total";
+  total.textContent = t("invoiceTotal").replace("{v}", money(items.reduce((sum, tx) => sum + tx.amount, 0)));
+  menu.appendChild(total);
+
+  addModalButton(menu, t("invoiceClose"), () => overlay.remove(), "cancel-action");
 }
 
 function pendingInvoice(cardId) {
