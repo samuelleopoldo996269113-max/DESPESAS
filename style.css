@@ -671,6 +671,7 @@ body.hide-cardTotal .f-card, body.hide-cardTotal #invoiceBar { display: none !im
 body.hide-charts #charts,
 body.hide-filters .filterbar,
 body.hide-vaults #vaults,
+body.hide-plan #planBox,
 body.hide-scan #scanButton,
 body.hide-alertOverdue #overdueAlert,
 body.hide-alertSoon #soonAlert,
@@ -754,3 +755,35 @@ body.dragging, body.dragging * { user-select: none; -webkit-user-select: none; }
 .action-menu .merge-open.card { background: #7a45c2; }
 .action-menu .merge-open.income { background: #3f7fc4; }
 .action-menu .merge-open.done { background: #20a34a; }
+
+/* LISTA DE ITENS ATIVÁVEIS RECOLHIDA */
+#lblView.view-toggle {
+  display: flex; align-items: center; justify-content: space-between;
+  margin: 14px 0 6px; padding: 12px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--bg); cursor: pointer; user-select: none;
+}
+
+/* PÁGINA DE PLANEJAMENTO */
+.plan-page { align-items: flex-start; padding: 0; background: var(--bg); overflow-y: auto; }
+.plan-box { width: 100%; max-width: 600px; min-height: 100%; padding: 14px 14px 40px; color: var(--text); }
+.plan-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
+.plan-head h2 { margin: 0; font-size: 20px; }
+.plan-head button { width: 38px; height: 38px; border-radius: 50%; font-size: 18px; }
+.plan-box > p { color: var(--muted); font-size: 13px; margin: 4px 0 8px; }
+.plan-box h3 { margin: 22px 0 8px; font-size: 15px; }
+.plan-card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin-bottom: 8px; }
+.plan-card input, .plan-card select { width: 100%; padding: 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); }
+.plan-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 12px; margin-bottom: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
+.plan-row b { white-space: nowrap; }
+.plan-sum { display: flex; justify-content: space-between; padding: 5px 0; font-size: 14px; }
+.plan-sum.total { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 10px; font-weight: bold; font-size: 16px; }
+.plan-neg { color: var(--red); }
+.plan-pos { color: var(--green); }
+.plan-bar { height: 8px; border-radius: 6px; background: var(--border); margin-top: 8px; overflow: hidden; }
+.plan-bar i { display: block; height: 100%; background: var(--green); }
+.plan-bar i.warn { background: #d99a2b; }
+.plan-bar i.over { background: var(--red); }
+.plan-small { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.plan-add { width: 100%; margin-top: 4px; padding: 12px; border-radius: 10px; }
+.plan-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.plan-chips button { width: auto !important; margin: 0 !important; padding: 6px 10px !important; border-radius: 16px !important; font-size: 13px; }

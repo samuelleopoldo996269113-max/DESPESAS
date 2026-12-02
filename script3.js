@@ -1,6 +1,6 @@
 /* ---------- NOVIDADES 2: EXIBIÇÃO, CARTÕES, COMPARAÇÃO, RESUMO ANUAL, OBSERVAÇÕES, ORDEM E DESLIZAR ---------- */
 Object.assign(I18N.pt, {
-  viewTitle: "Exibição", viewHelp: "Escolha o que aparece na tela. Desligar só esconde: seus dados continuam guardados.",
+  viewTitle: "Itens ativáveis", viewHelp: "Escolha o que aparece na tela. Desligar só esconde: seus dados continuam guardados.",
   viewMain: "Tela principal", viewAlerts: "Avisos", viewExtras: "Extras",
   v_totalPay: "Total a pagar", v_totalRemaining: "Saldo a pagar", v_wallet: "Carteira", v_cardTotal: "Cartão de crédito e faturas",
   v_charts: "Gráficos", v_filters: "Busca e filtros", v_vaults: "Cofres", v_scan: "Câmera (ler nota)",
@@ -21,7 +21,7 @@ Object.assign(I18N.pt, {
   yearTitle: "📅 Resumo anual", yearIn: "Entradas", yearOut: "Despesas", yearLeft: "Sobra", yearTotal: "Ano todo"
 });
 Object.assign(I18N.en, {
-  viewTitle: "Display", viewHelp: "Choose what shows on the screen. Turning off only hides: your data stays saved.",
+  viewTitle: "Optional features", viewHelp: "Choose what shows on the screen. Turning off only hides: your data stays saved.",
   viewMain: "Main screen", viewAlerts: "Alerts", viewExtras: "Extras",
   v_totalPay: "Total to pay", v_totalRemaining: "Balance to pay", v_wallet: "Wallet", v_cardTotal: "Credit card and bills",
   v_charts: "Charts", v_filters: "Search and filters", v_vaults: "Vaults", v_scan: "Camera (read receipt)",
@@ -42,7 +42,7 @@ Object.assign(I18N.en, {
   yearTitle: "📅 Yearly summary", yearIn: "Income", yearOut: "Expenses", yearLeft: "Left over", yearTotal: "Whole year"
 });
 Object.assign(I18N.es, {
-  viewTitle: "Pantalla", viewHelp: "Elige qué se muestra en la pantalla. Desactivar solo oculta: tus datos siguen guardados.",
+  viewTitle: "Funciones opcionales", viewHelp: "Elige qué se muestra en la pantalla. Desactivar solo oculta: tus datos siguen guardados.",
   viewMain: "Pantalla principal", viewAlerts: "Avisos", viewExtras: "Extras",
   v_totalPay: "Total a pagar", v_totalRemaining: "Saldo a pagar", v_wallet: "Cartera", v_cardTotal: "Tarjeta de crédito y facturas",
   v_charts: "Gráficos", v_filters: "Búsqueda y filtros", v_vaults: "Cajas", v_scan: "Cámara (leer recibo)",
@@ -67,7 +67,7 @@ Object.assign(I18N.es, {
 const VIEW_GROUPS = [
   ["viewMain", ["totalPay", "totalRemaining", "wallet", "cardTotal", "charts", "filters", "vaults", "scan"]],
   ["viewAlerts", ["alertOverdue", "alertSoon", "alertBudget", "alertBackup"]],
-  ["viewExtras", ["compare", "yearly", "notes", "sort", "swipe", "overdueHighlight", "merge"]]
+  ["viewExtras", ["compare", "yearly", "notes", "sort", "swipe", "overdueHighlight", "merge", "plan"]]
 ];
 
 function applyView() {
@@ -88,9 +88,24 @@ function resetFilters() {
   if (status) status.value = "all";
 }
 
+/* Lista de itens ativáveis: fica recolhida numa linha só; toque para abrir. */
+let viewListOpen = false;
+function applyViewListOpen() {
+  const label = document.getElementById("lblView");
+  const help = document.getElementById("viewHelp");
+  const box = document.getElementById("viewList");
+  if (!label || !box) return;
+  label.classList.add("view-toggle");
+  label.textContent = t("viewTitle") + "  " + (viewListOpen ? "▴" : "▾");
+  label.setAttribute("role", "button");
+  label.setAttribute("aria-expanded", String(viewListOpen));
+  if (help) help.hidden = !viewListOpen;
+  box.hidden = !viewListOpen;
+}
+
 function renderViewPanel() {
-  setText("lblView", t("viewTitle"));
   setText("viewHelp", t("viewHelp"));
+  applyViewListOpen();
 
   const box = document.getElementById("viewList");
   if (!box) return;
@@ -536,6 +551,7 @@ document.getElementById("yearToggle").addEventListener("click", () => { yearOpen
 /* ----- textos novos ----- */
 function applyExtraLabels() {
   applyView();
+  applyPlanLabels();
   renderViewPanel();
   renderSoonDays();
   fillSortSelect();
@@ -940,6 +956,301 @@ Object.assign(I18N.es, {
   markNotReceived: "Aún no lo recibí", markReceived: "Marcar como recibido",
   overdueIncomeTitle: "Ingresos atrasados:", expectedOn: "previsto para"
 });
+
+/* ---------- PLANEJAMENTO MENSAL ----------
+   Página dentro do app: renda, gastos fixos que não dá para cortar, metas de gasto por categoria e uma sugestão de quanto gastar. */
+Object.assign(I18N.pt, {
+  v_plan: "Planejamento mensal (gastos fixos e metas)", planBtn: "🧭 Planejamento mensal", planTitle: "Planejamento mensal",
+  planIntro: "Veja o que sobra depois dos gastos que você não pode cortar e defina quanto pode gastar no resto.",
+  planIncome: "Quanto você recebe por mês", planIncomeHelp: "Use um mês normal, o que costuma entrar na conta.",
+  planFixed: "Gastos fixos essenciais", planFixedHelp: "O que você não vive sem: aluguel, luz, água, internet, mercado básico...",
+  planAddFixed: "➕ Adicionar gasto fixo", planAddGoal: "➕ Adicionar meta", planFixedNone: "Nenhum gasto fixo ainda.",
+  planName: "Nome", planAmount: "Valor por mês", planSave: "Salvar", planDelete: "Excluir", planCancel: "Cancelar",
+  planInvalid: "Informe um nome e um valor maior que zero.", planMax: "Limite de 40 itens nesta lista.",
+  planSummary: "Resumo do mês", planSumIncome: "Entra por mês", planSumFixed: "Gastos fixos", planSumLeft: "Sobra depois dos fixos",
+  planSumGoals: "Metas de gasto", planSumFree: "Ainda livre", planNoIncome: "Informe quanto você recebe por mês para ver quanto sobra.",
+  planOver: "Os gastos fixos já passam da sua renda.", planGoals: "Metas de gasto (limite por mês)",
+  planGoalsHelp: "Quanto você se permite gastar em cada coisa. Escolhendo uma categoria, o app mostra quanto já gastou neste mês.",
+  planGoalNone: "Nenhuma meta ainda.", planCategory: "Categoria (para acompanhar o gasto)", planNoCat: "Sem categoria (só uma meta)",
+  planGoalName: "O que é a meta (ex.: Cerveja)", planSpent: "Gasto neste mês: {s} de {l}",
+  planSuggest: "💡 Sugestão de quanto gastar", planSuggestHelp: "Uma estimativa para quem mora sozinho, dividindo o que sobra depois dos fixos. É só um ponto de partida.",
+  planApply: "Aplicar estas metas", planApplyAsk: "Isso cria ou atualiza as metas abaixo. Suas outras metas ficam como estão.",
+  planNeedLeft: "Para ver a sugestão, informe a renda e os fixos, e deixe sobrar algum valor.",
+  planReserve: "Reserva e imprevistos", planQuick: "Atalhos:", planClose: "Fechar",
+  sg_alimentacao: "Mercado e comida", sg_lazer: "Lazer, bebida e saídas", sg_transporte: "Transporte", sg_compras: "Compras", sg_saude: "Saúde", sg_cuidados: "Cuidados pessoais"
+});
+Object.assign(I18N.en, {
+  v_plan: "Monthly plan (fixed costs and goals)", planBtn: "🧭 Monthly plan", planTitle: "Monthly plan",
+  planIntro: "See what is left after the costs you cannot cut and set how much you can spend on the rest.",
+  planIncome: "How much you receive per month", planIncomeHelp: "Use a normal month, what usually comes in.",
+  planFixed: "Essential fixed costs", planFixedHelp: "What you cannot live without: rent, power, water, internet, basic groceries...",
+  planAddFixed: "➕ Add fixed cost", planAddGoal: "➕ Add goal", planFixedNone: "No fixed costs yet.",
+  planName: "Name", planAmount: "Amount per month", planSave: "Save", planDelete: "Delete", planCancel: "Cancel",
+  planInvalid: "Enter a name and a value greater than zero.", planMax: "Limit of 40 items in this list.",
+  planSummary: "Month summary", planSumIncome: "Income per month", planSumFixed: "Fixed costs", planSumLeft: "Left after fixed costs",
+  planSumGoals: "Spending goals", planSumFree: "Still free", planNoIncome: "Enter how much you receive per month to see what is left.",
+  planOver: "Your fixed costs already exceed your income.", planGoals: "Spending goals (limit per month)",
+  planGoalsHelp: "How much you allow yourself to spend on each thing. Pick a category and the app shows how much you spent this month.",
+  planGoalNone: "No goals yet.", planCategory: "Category (to track spending)", planNoCat: "No category (goal only)",
+  planGoalName: "What the goal is (e.g. Beer)", planSpent: "Spent this month: {s} of {l}",
+  planSuggest: "💡 Suggested spending", planSuggestHelp: "An estimate for someone living alone, splitting what is left after fixed costs. It is only a starting point.",
+  planApply: "Apply these goals", planApplyAsk: "This creates or updates the goals below. Your other goals stay as they are.",
+  planNeedLeft: "To see the suggestion, enter your income and fixed costs, and leave some money over.",
+  planReserve: "Reserve and surprises", planQuick: "Shortcuts:", planClose: "Close",
+  sg_alimentacao: "Groceries and food", sg_lazer: "Leisure, drinks and going out", sg_transporte: "Transport", sg_compras: "Shopping", sg_saude: "Health", sg_cuidados: "Personal care"
+});
+Object.assign(I18N.es, {
+  v_plan: "Plan mensual (gastos fijos y metas)", planBtn: "🧭 Plan mensual", planTitle: "Plan mensual",
+  planIntro: "Mira lo que sobra después de los gastos que no puedes recortar y define cuánto puedes gastar en lo demás.",
+  planIncome: "Cuánto recibes por mes", planIncomeHelp: "Usa un mes normal, lo que suele entrar.",
+  planFixed: "Gastos fijos esenciales", planFixedHelp: "Lo que no puedes dejar: alquiler, luz, agua, internet, compra básica...",
+  planAddFixed: "➕ Agregar gasto fijo", planAddGoal: "➕ Agregar meta", planFixedNone: "Aún no hay gastos fijos.",
+  planName: "Nombre", planAmount: "Valor por mes", planSave: "Guardar", planDelete: "Eliminar", planCancel: "Cancelar",
+  planInvalid: "Escribe un nombre y un valor mayor que cero.", planMax: "Límite de 40 elementos en esta lista.",
+  planSummary: "Resumen del mes", planSumIncome: "Entra por mes", planSumFixed: "Gastos fijos", planSumLeft: "Sobra después de los fijos",
+  planSumGoals: "Metas de gasto", planSumFree: "Aún libre", planNoIncome: "Escribe cuánto recibes por mes para ver cuánto sobra.",
+  planOver: "Tus gastos fijos ya superan tus ingresos.", planGoals: "Metas de gasto (límite por mes)",
+  planGoalsHelp: "Cuánto te permites gastar en cada cosa. Si eliges una categoría, la app muestra lo gastado este mes.",
+  planGoalNone: "Aún no hay metas.", planCategory: "Categoría (para seguir el gasto)", planNoCat: "Sin categoría (solo una meta)",
+  planGoalName: "Qué es la meta (ej.: Cerveza)", planSpent: "Gastado este mes: {s} de {l}",
+  planSuggest: "💡 Sugerencia de cuánto gastar", planSuggestHelp: "Una estimación para quien vive solo, repartiendo lo que sobra tras los fijos. Es solo un punto de partida.",
+  planApply: "Aplicar estas metas", planApplyAsk: "Esto crea o actualiza las metas de abajo. Tus otras metas se quedan igual.",
+  planNeedLeft: "Para ver la sugerencia, escribe tus ingresos y gastos fijos, y deja algo de dinero libre.",
+  planReserve: "Reserva e imprevistos", planQuick: "Atajos:", planClose: "Cerrar",
+  sg_alimentacao: "Compra y comida", sg_lazer: "Ocio, bebida y salidas", sg_transporte: "Transporte", sg_compras: "Compras", sg_saude: "Salud", sg_cuidados: "Cuidado personal"
+});
+
+const PLAN_SPLIT = [["alimentacao", 0.35], ["lazer", 0.15], ["transporte", 0.15], ["compras", 0.10], ["saude", 0.10], ["cuidados", 0.05], ["", 0.10]];
+const PLAN_QUICK = ["Aluguel", "Luz", "Água", "Internet", "Mercado", "Gás"];
+
+function planTotals() {
+  const plan = priv.plan;
+  const fixed = plan.fixed.reduce((sum, x) => sum + x.amount, 0);
+  const goals = plan.goals.reduce((sum, x) => sum + x.amount, 0);
+  const left = plan.income - fixed;
+  return { income: plan.income, fixed, goals, left, free: left - goals };
+}
+
+function planSuggestion() {
+  const { left } = planTotals();
+  if (!(left > 0)) return [];
+  return PLAN_SPLIT.map(([cat, share]) => ({ cat, amount: Math.max(5, Math.round(left * share / 5) * 5) }));
+}
+
+function planSave() { saveData(); }
+
+function openPlanPage() {
+  if (document.querySelector(".plan-page")) return;
+  const overlay = document.createElement("div");
+  overlay.className = "action-overlay plan-page";
+  const box = document.createElement("div");
+  box.className = "plan-box";
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
+  renderPlanPage(box, overlay);
+}
+
+function planEl(tag, text, cls) {
+  const el = document.createElement(tag);
+  if (text != null) el.textContent = text;
+  if (cls) el.className = cls;
+  return el;
+}
+
+function planItemModal(kind, item, box, overlay) {
+  const isGoal = kind === "goals";
+  const list = priv.plan[kind];
+  const { overlay: ov, menu } = showModal(t(item ? "planTitle" : (isGoal ? "planAddGoal" : "planAddFixed")).replace("➕ ", ""));
+  const nameInput = makeField(menu, isGoal ? t("planGoalName") : t("planName"), "text", item ? item.name : "", "");
+  nameInput.maxLength = 40;
+  nameInput.autocomplete = "off";
+  if (!isGoal && !item) {
+    const chips = planEl("div", null, "plan-chips");
+    PLAN_QUICK.forEach(name => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.textContent = name;
+      chip.addEventListener("click", () => { nameInput.value = name; });
+      chips.appendChild(chip);
+    });
+    menu.appendChild(chips);
+  }
+  let select = null;
+  if (isGoal) {
+    const label = document.createElement("label");
+    label.textContent = t("planCategory");
+    select = document.createElement("select");
+    const none = document.createElement("option");
+    none.value = ""; none.textContent = t("planNoCat");
+    select.appendChild(none);
+    CATEGORIES.forEach(c => {
+      const o = document.createElement("option");
+      o.value = c.key; o.textContent = c.emoji + " " + categoryName(c);
+      select.appendChild(o);
+    });
+    select.value = item ? item.cat || "" : "";
+    menu.append(label, select);
+  }
+  const amountInput = makeField(menu, t("planAmount"), "text", item ? moneyInputText(item.amount) : "", "0,00");
+  const showError = modalMessage(menu);
+
+  addModalButton(menu, t("planSave"), () => {
+    const name = nameInput.value.trim();
+    const amount = parseMoneyText(amountInput.value);
+    if (!name || !(amount > 0)) { showError(t("planInvalid")); return; }
+    if (!item && list.length >= 40) { showError(t("planMax")); return; }
+    const data = { name: name.slice(0, 40), amount: Math.round(amount * 100) / 100 };
+    if (isGoal) data.cat = select.value;
+    if (item) Object.assign(item, data); else list.push({ id: crypto.randomUUID(), ...data });
+    planSave();
+    ov.remove();
+    renderPlanPage(box, overlay);
+  });
+  if (item) {
+    addModalButton(menu, t("planDelete"), () => {
+      priv.plan[kind] = list.filter(x => x.id !== item.id);
+      planSave();
+      ov.remove();
+      renderPlanPage(box, overlay);
+    }, "delete-action");
+  }
+  addModalButton(menu, t("planCancel"), () => ov.remove(), "cancel-action");
+}
+
+function renderPlanPage(box, overlay) {
+  const keepScroll = overlay.scrollTop;
+  box.innerHTML = "";
+  const plan = priv.plan;
+  const totals = planTotals();
+
+  const head = planEl("div", null, "plan-head");
+  const close = planEl("button", "✕");
+  close.type = "button";
+  close.setAttribute("aria-label", t("planClose"));
+  close.addEventListener("click", () => overlay.remove());
+  head.append(planEl("h2", t("planTitle")), close);
+  box.append(head, planEl("p", t("planIntro")));
+
+  /* renda */
+  box.appendChild(planEl("h3", t("planIncome")));
+  const incomeCard = planEl("div", null, "plan-card");
+  const incomeInput = document.createElement("input");
+  incomeInput.type = "text";
+  incomeInput.inputMode = "decimal";
+  incomeInput.placeholder = "0,00";
+  incomeInput.autocomplete = "off";
+  incomeInput.value = moneyInputText(plan.income);
+  incomeInput.addEventListener("change", () => {
+    const value = parseMoneyText(incomeInput.value);
+    plan.income = value > 0 ? Math.round(value * 100) / 100 : 0;
+    planSave();
+    renderPlanPage(box, overlay);
+  });
+  incomeCard.append(incomeInput, planEl("div", t("planIncomeHelp"), "plan-small"));
+  box.appendChild(incomeCard);
+
+  /* fixos */
+  box.appendChild(planEl("h3", t("planFixed")));
+  box.appendChild(planEl("p", t("planFixedHelp")));
+  if (!plan.fixed.length) box.appendChild(planEl("div", t("planFixedNone"), "plan-small"));
+  plan.fixed.forEach(item => {
+    const row = planEl("div", null, "plan-row");
+    row.append(planEl("span", item.name), planEl("b", money(item.amount)));
+    row.addEventListener("click", () => planItemModal("fixed", item, box, overlay));
+    box.appendChild(row);
+  });
+  const addFixed = planEl("button", t("planAddFixed"), "plan-add");
+  addFixed.type = "button";
+  addFixed.addEventListener("click", () => planItemModal("fixed", null, box, overlay));
+  box.appendChild(addFixed);
+
+  /* resumo */
+  box.appendChild(planEl("h3", t("planSummary")));
+  const sum = planEl("div", null, "plan-card");
+  const line = (label, value, cls, total) => {
+    const row = planEl("div", null, "plan-sum" + (total ? " total" : ""));
+    row.append(planEl("span", label), planEl("span", value, cls || ""));
+    sum.appendChild(row);
+  };
+  line(t("planSumIncome"), money(totals.income));
+  line(t("planSumFixed"), "- " + money(totals.fixed));
+  line(t("planSumLeft"), money(totals.left), totals.left < 0 ? "plan-neg" : "plan-pos", true);
+  line(t("planSumGoals"), "- " + money(totals.goals));
+  line(t("planSumFree"), money(totals.free), totals.free < 0 ? "plan-neg" : "plan-pos", true);
+  if (!(plan.income > 0)) sum.appendChild(planEl("div", t("planNoIncome"), "plan-small"));
+  else if (totals.left < 0) sum.appendChild(planEl("div", t("planOver"), "plan-small plan-neg"));
+  box.appendChild(sum);
+
+  /* metas */
+  box.appendChild(planEl("h3", t("planGoals")));
+  box.appendChild(planEl("p", t("planGoalsHelp")));
+  if (!plan.goals.length) box.appendChild(planEl("div", t("planGoalNone"), "plan-small"));
+  const spent = spentByCategory(currentDate);
+  plan.goals.forEach(item => {
+    const card = planEl("div", null, "plan-row");
+    card.style.display = "block";
+    const top = planEl("div", null, "");
+    top.style.cssText = "display:flex;justify-content:space-between;gap:10px;";
+    const cat = item.cat && CATEGORY_BY_KEY[item.cat];
+    top.append(planEl("span", (cat ? cat.emoji + " " : "") + item.name), planEl("b", money(item.amount)));
+    card.appendChild(top);
+    if (cat) {
+      const used = spent[item.cat] || 0;
+      const ratio = used / item.amount;
+      const bar = planEl("div", null, "plan-bar");
+      const fill = document.createElement("i");
+      fill.className = ratio >= 1 ? "over" : ratio >= 0.8 ? "warn" : "";
+      fill.style.width = Math.min(100, Math.round(ratio * 100)) + "%";
+      bar.appendChild(fill);
+      card.append(bar, planEl("div", t("planSpent").replace("{s}", money(used)).replace("{l}", money(item.amount)), "plan-small"));
+    }
+    card.addEventListener("click", () => planItemModal("goals", item, box, overlay));
+    box.appendChild(card);
+  });
+  const addGoal = planEl("button", t("planAddGoal"), "plan-add");
+  addGoal.type = "button";
+  addGoal.addEventListener("click", () => planItemModal("goals", null, box, overlay));
+  box.appendChild(addGoal);
+
+  /* sugestão */
+  box.appendChild(planEl("h3", t("planSuggest")));
+  box.appendChild(planEl("p", t("planSuggestHelp")));
+  const suggestion = planSuggestion();
+  const card = planEl("div", null, "plan-card");
+  if (!suggestion.length) {
+    card.appendChild(planEl("div", t("planNeedLeft"), "plan-small"));
+  } else {
+    suggestion.forEach(entry => {
+      const row = planEl("div", null, "plan-sum");
+      row.append(planEl("span", entry.cat ? t("sg_" + entry.cat) : t("planReserve")), planEl("b", money(entry.amount)));
+      card.appendChild(row);
+    });
+    const apply = planEl("button", t("planApply"), "plan-add");
+    apply.type = "button";
+    apply.addEventListener("click", () => {
+      const { overlay: ov, menu } = showModal(t("planApply"), t("planApplyAsk"));
+      addModalButton(menu, t("planSave"), () => {
+        suggestion.forEach(entry => {
+          const name = entry.cat ? t("sg_" + entry.cat) : t("planReserve");
+          const existing = plan.goals.find(g => (entry.cat ? g.cat === entry.cat : g.name === name && !g.cat));
+          if (existing) existing.amount = entry.amount;
+          else if (plan.goals.length < 40) plan.goals.push({ id: crypto.randomUUID(), name, cat: entry.cat, amount: entry.amount });
+        });
+        planSave();
+        ov.remove();
+        renderPlanPage(box, overlay);
+      });
+      addModalButton(menu, t("planCancel"), () => ov.remove(), "cancel-action");
+    });
+    card.appendChild(apply);
+  }
+  box.appendChild(card);
+
+  overlay.scrollTop = keepScroll;
+}
+
+document.getElementById("planButton").addEventListener("click", openPlanPage);
+function applyPlanLabels() { setText("planButtonText", t("planBtn")); }
 
 Object.assign(I18N.pt, { mergeReceiveAll: "Marcar todas como recebidas", mergeUnpayAll: "Marcar todas como pendentes", mergeNotReceiveAll: "Marcar todas como não recebidas", mergeReceivedOf: "{p} de {n} recebidas" });
 Object.assign(I18N.en, { mergeReceiveAll: "Mark all as received", mergeUnpayAll: "Mark all as pending", mergeNotReceiveAll: "Mark all as not received", mergeReceivedOf: "{p} of {n} received" });
@@ -1462,6 +1773,7 @@ function endDrag() {
 
 /* ---------- BOTÃO DE EXPLICAÇÃO (ⓘ) AO LADO DE CADA FUNÇÃO ---------- */
 const INFO_PT = {
+  plan: ["Planejamento mensal", "Abre uma página só para o seu orçamento.\n\n1) Informe quanto você recebe por mês.\n2) Liste os gastos fixos que não dá para cortar (aluguel, luz, água, internet, mercado básico...). O app soma e mostra quanto sobra.\n3) Crie metas de gasto, como \"Lazer R$ 200\". Escolhendo uma categoria, ele acompanha quanto você já gastou neste mês.\n4) Veja a sugestão de quanto gastar em cada coisa, pensada para quem mora sozinho, e aplique se quiser.\n\nA sugestão é só uma estimativa para você ter uma noção."],
   income: ["Recebimento atrasado", "Toda entrada com data que já passou conta como recebida e soma na Carteira.\n\nSe o dinheiro ainda não chegou, toque na entrada e escolha \"Ainda não recebi\". Ela deixa de somar na Carteira, aparece como recebimento atrasado (em vermelho) e entra no aviso do topo.\n\nQuando o dinheiro chegar, toque nela e escolha \"Marcar como recebida\"."],
   totalPay: ["Total a pagar", "Soma de todas as despesas do mês que está na tela, as já pagas e as que ainda faltam pagar.\n\nNão entram aqui as entradas de dinheiro nem as compras no cartão de crédito (elas aparecem no quadro Cartão de crédito).\n\nMuda quando você troca de mês nas setas."],
   totalRemaining: ["Saldo a pagar", "Quanto ainda falta pagar neste mês: a soma das despesas que continuam pendentes.\n\nQuando você marca uma conta como paga, ela sai desta soma. Não inclui as compras do cartão de crédito."],
@@ -1486,7 +1798,7 @@ const INFO_PT = {
   currency: ["Moeda", "Escolhe como os valores aparecem: Real, Dólar, Euro ou Peso mexicano. Em Automática, o app usa a moeda do idioma.\n\nSó muda o símbolo e o formato: os valores não são convertidos."],
   mode: ["Modo", "Escolhe entre o visual claro e o escuro. O escuro costuma cansar menos a vista à noite."],
   color: ["Cor do aplicativo", "Troca a cor de destaque do app entre azul e rosa."],
-  view: ["Exibição", "Escolha o que aparece na tela principal, nos avisos e nos extras.\n\nDesligar só esconde: seus dados continuam guardados e você liga de novo quando quiser. Segure o dedo sobre uma linha para ver o que ela faz. Nas outras telas, toque no nome da função (ou segure o dedo, quando for um botão)."],
+  view: ["Itens ativáveis", "Escolha o que aparece na tela principal, nos avisos e nos extras.\n\nDesligar só esconde: seus dados continuam guardados e você liga de novo quando quiser. Segure o dedo sobre uma linha para ver o que ela faz. Nas outras telas, toque no nome da função (ou segure o dedo, quando for um botão)."],
   soon: ["Avisar vencimentos com antecedência", "Define quantos dias antes de uma conta vencer o aviso amarelo aparece: 1, 2 ou 3 dias."],
   cards: ["Cartões de crédito", "Cadastre até 10 cartões.\n\nDia do vencimento: as compras do mês caem juntas nesse dia. Vazio = vale a data de cada compra.\n\nMês seguinte / Mesmo mês: diz se a fatura vence no mês seguinte ao da compra ou no mesmo mês.\n\nAo excluir um cartão, as compras dele passam para outro cartão."],
   initial: ["Saldo inicial da carteira", "Quanto dinheiro você já tinha na carteira antes de começar a usar o app. É o ponto de partida da conta da Carteira."],
@@ -1568,13 +1880,20 @@ function wrapWithInfo(id, key, grow) {
   attachInfo(document.getElementById(id), key, grow ? "hold" : "tap");
 }
 
+(function installViewToggle() {
+  const label = document.getElementById("lblView");
+  if (!label) return;
+  label.addEventListener("click", () => { viewListOpen = !viewListOpen; applyViewListOpen(); });
+  attachInfo(label, "view", "hold");
+})();
+
 (function installInfoButtons() {
   [["lblTotal", "totalPay"], ["lblRemaining", "totalRemaining"], ["lblWallet", "wallet"], ["lblCard", "cardTotal"],
    ["lblSort", "sort"], ["lblLanguage", "language"], ["lblCurrency", "currency"], ["lblMode", "mode"], ["lblColor", "color"],
-   ["lblView", "view"], ["lblSoon", "soon"], ["lblCardSet", "cards"], ["lblInitial", "initial"], ["lblBudget", "budget"],
+   ["lblSoon", "soon"], ["lblCardSet", "cards"], ["lblInitial", "initial"], ["lblBudget", "budget"],
    ["lblCustomCats", "customCats"], ["lblProtect", "protect"], ["lblBackup", "backup"], ["lblSnap", "snap"],
    ["lblWipe", "wipe"], ["lblAbout", "about"]].forEach(([id, key]) => wrapWithInfo(id, key, false));
-  [["chartsToggle", "charts"], ["compareToggle", "compare"], ["yearToggle", "yearly"], ["vaultsToggle", "vaults"]]
+  [["chartsToggle", "charts"], ["compareToggle", "compare"], ["yearToggle", "yearly"], ["vaultsToggle", "vaults"], ["planButton", "plan"]]
     .forEach(([id, key]) => wrapWithInfo(id, key, true));
 })();
 

@@ -843,7 +843,7 @@ const MAX_VAULTS = 20;
 const RELOCK_MS = 60000;
 
 /* Dados novos (saldo inicial, orçamentos e cofres). As despesas continuam em "minhasDespesas". */
-const priv = { initialBalance: 0, budgets: {}, vaults: [], merges: [] };
+const priv = { initialBalance: 0, budgets: {}, vaults: [], merges: [], plan: { income: 0, fixed: [], goals: [] } };
 
 Object.assign(I18N.pt, {
   searchPh: "Buscar pelo nome...", filters: "Filtros", filterAllCats: "Todas as categorias",
@@ -993,8 +993,20 @@ function normalizeText(text) {
 }
 
 function sanitizePriv(raw) {
-  const out = { initialBalance: 0, budgets: {}, vaults: [], merges: [] };
+  const out = { initialBalance: 0, budgets: {}, vaults: [], merges: [], plan: { income: 0, fixed: [], goals: [] } };
   if (!raw || typeof raw !== "object") return out;
+
+  /* Planejamento mensal: renda, gastos fixos essenciais e metas de gasto */
+  if (raw.plan && typeof raw.plan === "object") {
+    const income = Number(raw.plan.income);
+    if (isFinite(income) && income > 0) out.plan.income = income;
+    const clean = (list, withCat) => (Array.isArray(list) ? list : [])
+      .filter(x => x && typeof x.name === "string" && x.name.trim() && Number(x.amount) > 0)
+      .slice(0, 40)
+      .map(x => ({ id: typeof x.id === "string" && x.id ? x.id : crypto.randomUUID(), name: x.name.trim().slice(0, 40), amount: Number(x.amount), ...(withCat ? { cat: typeof x.cat === "string" ? x.cat : "" } : {}) }));
+    out.plan.fixed = clean(raw.plan.fixed, false);
+    out.plan.goals = clean(raw.plan.goals, true);
+  }
 
   const start = Number(raw.initialBalance);
   if (isFinite(start)) out.initialBalance = start;
@@ -1043,6 +1055,7 @@ function applyPriv(raw) {
   priv.budgets = p.budgets;
   priv.vaults = p.vaults;
   priv.merges = p.merges;
+  priv.plan = p.plan;
 }
 
 function loadPriv() {
