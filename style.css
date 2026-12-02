@@ -805,3 +805,6 @@ body.dragging, body.dragging * { user-select: none; -webkit-user-select: none; }
 .bp-top { display: flex; justify-content: space-between; gap: 10px; font-size: 15px; }
 .bp-info { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 6px; }
 .bp-warn { color: #d99a2b; }
+
+.resumo .f-sched[hidden] { display: none !important; }
+body.hide-sched .f-sched { display: none !important; }

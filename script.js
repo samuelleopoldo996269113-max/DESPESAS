@@ -8,8 +8,8 @@ const settings = { lang: "pt", mode: "light", color: "none", cardDay: 0, cardNex
 
 /* Itens da tela que a pessoa pode ligar e desligar (Configurações > Exibição). */
 const VIEW_KEYS = ["totalPay", "totalRemaining", "wallet", "cardTotal", "charts", "filters", "vaults", "scan",
-  "alertOverdue", "alertSoon", "alertBudget", "alertBackup", "compare", "yearly", "notes", "sort", "swipe", "overdueHighlight", "merge", "plan"];
-const VIEW_NEW = ["compare", "yearly", "notes", "sort", "swipe", "overdueHighlight", "merge", "plan"];
+  "alertOverdue", "alertSoon", "alertBudget", "alertBackup", "compare", "yearly", "notes", "sort", "swipe", "overdueHighlight", "merge", "plan", "sched"];
+const VIEW_NEW = ["compare", "yearly", "notes", "sort", "swipe", "overdueHighlight", "merge", "plan", "sched"];
 const MAX_CARDS = 10;
 
 /* Moeda: "auto" segue o idioma (como sempre foi); ou o usuário escolhe uma. */
@@ -369,6 +369,7 @@ function getMonthTransactions(forDate = currentDate) {
 
       const occurrence = addMonths(start, difference);
       const key = monthKey(occurrence);
+      if ((tx.skipMonths || []).includes(key)) return;
 
       result.push({
         ...tx,
@@ -387,6 +388,7 @@ function getMonthTransactions(forDate = currentDate) {
 }
 
 function render() {
+  runSchedules();
   const list = document.getElementById("transactions");
   const monthLabel = document.getElementById("monthLabel");
 
@@ -418,7 +420,8 @@ function render() {
     if (tx.type === "income" && received) div.classList.add("received");
     if (incomeLate) div.classList.add("overdue");
     if ((tx.type === "expense" || tx.type === "card") && tx.paid) div.classList.add("done");
-    const isOverdue = (tx.type === "expense" || tx.type === "card") && !tx.paid && tx.date < dateString(new Date());
+    const sched = schedOf(tx);
+    const isOverdue = (tx.type === "expense" || tx.type === "card") && !tx.paid && !sched && tx.date < dateString(new Date());
     if (isOverdue) div.classList.add("overdue");
 
     const name = document.createElement("div");
@@ -439,7 +442,7 @@ function render() {
     status.className = "status";
     status.textContent = tx.type === "income"
       ? (received ? t("received") : incomeLate ? t(settings.view.overdueHighlight ? "incomeOverdue" : "toReceive") : t("planned"))
-      : (tx.paid ? t("paid") : (isOverdue && settings.view.overdueHighlight ? t("overdueLabel") : t("pending")))
+      : (tx.paid ? t("paid") : sched ? t("scheduledOn").replace("{d}", formatDate(sched.date)) + (sched.bank ? " · " + sched.bank : "") : (isOverdue && settings.view.overdueHighlight ? t("overdueLabel") : t("pending")))
         + (partialOf(tx) > 0 ? " · " + t("partialStatus").replace("{p}", money(partialOf(tx))).replace("{v}", money(leftOf(tx))) : "");
 
     const left = document.createElement("div");
@@ -491,6 +494,140 @@ function leftOf(tx) {
   return Math.round((tx.amount - partialOf(tx)) * 100) / 100;
 }
 
+/* ---------- AGENDAMENTO DE PAGAMENTO ----------
+   A conta agendada sai da carteira na hora e fica na caixinha "Agendado" até o dia do débito; nesse dia vira paga sozinha. */
+function schedFor(tx, key) {
+  if (tx.repeat === "monthly") return (tx.schedMonths || {})[key] || null;
+  return tx.sched || null;
+}
+function schedOf(tx) {
+  if (tx.paid || tx.type !== "expense") return null;
+  return schedFor(tx, monthKey(new Date(tx.date + "T12:00:00")));
+}
+
+function setSched(tx, data) {
+  const original = transactions.find(item => item.id === tx.originalId);
+  if (!original) return;
+  if (original.repeat === "monthly") {
+    const key = monthKey(new Date(tx.date + "T12:00:00"));
+    const map = { ...(original.schedMonths || {}) };
+    if (data) map[key] = data; else delete map[key];
+    original.schedMonths = map;
+  } else if (data) {
+    original.sched = data;
+  } else {
+    delete original.sched;
+  }
+  saveData();
+  render();
+}
+
+function openSchedule(tx) {
+  if (document.querySelector(".action-overlay:not(#settingsOverlay)")) return;
+  const today = dateString(new Date());
+  let lastBank = "";
+  try { lastBank = localStorage.getItem("minhasDespesasBank") || ""; } catch (e) {}
+  const { overlay, menu } = showModal(t("schedTitle"), tx.description + " · " + money(leftOf(tx)));
+  const dateInput = makeField(menu, t("schedDate"), "date", tx.date >= today ? tx.date : today, "");
+  const bankInput = makeField(menu, t("schedBank"), "text", lastBank, t("schedBankPh"));
+  bankInput.maxLength = 30;
+  const showError = modalMessage(menu);
+  addModalButton(menu, t("save"), () => {
+    if (!dateInput.value || dateInput.value < today) { showError(t("schedBadDate")); return; }
+    const bank = bankInput.value.trim().slice(0, 30);
+    try { localStorage.setItem("minhasDespesasBank", bank); } catch (e) {}
+    overlay.remove();
+    setSched(tx, { date: dateInput.value, bank });
+  });
+  addModalButton(menu, t("cancel"), () => overlay.remove(), "cancel-action");
+}
+
+/* No dia do débito a conta agendada vira paga. Devolve true se mudou algo. */
+function runSchedules() {
+  const today = dateString(new Date());
+  let changed = false;
+  transactions.forEach(tx => {
+    if (tx.sched) {
+      if (tx.paid) { delete tx.sched; changed = true; }
+      else if (tx.sched.date <= today) { tx.paid = true; delete tx.sched; changed = true; }
+    }
+    if (tx.schedMonths) {
+      Object.keys(tx.schedMonths).forEach(key => {
+        const paidAlready = (tx.paidMonths || []).includes(key);
+        if (paidAlready) { delete tx.schedMonths[key]; changed = true; }
+        else if (tx.schedMonths[key].date <= today) {
+          tx.paidMonths = [...(tx.paidMonths || []), key];
+          delete tx.schedMonths[key];
+          changed = true;
+        }
+      });
+    }
+  });
+  if (changed) saveData();
+  return changed;
+}
+
+/* Tudo que está agendado e ainda não foi debitado (a parte que já foi paga parcialmente não entra). */
+function schedTotal() {
+  let sum = 0;
+  transactions.forEach(tx => {
+    if (tx.type !== "expense") return;
+    if (tx.repeat === "monthly") {
+      Object.keys(tx.schedMonths || {}).forEach(key => {
+        if ((tx.paidMonths || []).includes(key) || (tx.skipMonths || []).includes(key)) return;
+        sum += Math.max(0, amountForMonth(tx, key) - ((tx.partialMonths || {})[key] || 0));
+      });
+    } else if (tx.sched && !tx.paid) {
+      sum += Math.max(0, tx.amount - (Number(tx.partial) || 0));
+    }
+  });
+  return Math.round(sum * 100) / 100;
+}
+
+/* ---------- PAGAR COM CARTÃO DE CRÉDITO ----------
+   A despesa vira uma compra no cartão escolhido (entra na fatura); a carteira só é descontada quando a fatura for paga. */
+function openPayWithCard(tx) {
+  if (document.querySelector(".action-overlay:not(#settingsOverlay)")) return;
+  const { overlay, menu } = showModal(t("payCardTitle"), tx.description + " · " + money(tx.amount));
+  settings.cards.forEach(card => {
+    addModalButton(menu, "💳 " + card.name, () => { overlay.remove(); payWithCard(tx, card.id); });
+  });
+  addModalButton(menu, t("cancel"), () => overlay.remove(), "cancel-action");
+}
+
+function payWithCard(tx, cardId) {
+  const original = transactions.find(item => item.id === tx.originalId);
+  if (!original) return;
+  const before = JSON.stringify(transactions);
+
+  if (original.repeat === "monthly") {
+    const key = monthKey(new Date(tx.date + "T12:00:00"));
+    original.skipMonths = [...new Set([...(original.skipMonths || []), key])];
+    if (original.schedMonths) delete original.schedMonths[key];
+    if (original.partialMonths) delete original.partialMonths[key];
+    transactions.push({
+      id: crypto.randomUUID(), type: "card", description: original.description, amount: tx.amount,
+      date: tx.date, repeat: "none", paid: false, paidMonths: [], category: original.category, cardId,
+      ...(original.note ? { note: original.note } : {})
+    });
+  } else {
+    original.type = "card";
+    original.cardId = cardId;
+    delete original.sched;
+    delete original.partial;
+  }
+
+  saveData();
+  render();
+  showUndoToast(t("payCardDone"), () => {
+    const old = JSON.parse(before);
+    transactions.length = 0;
+    old.forEach(item => transactions.push(item));
+    saveData();
+    render();
+  });
+}
+
 function isFutureMonthView() {
   return monthKey(currentDate) > monthKey(new Date());
 }
@@ -513,7 +650,7 @@ function projectedWallet() {
           : monthKey(occurrence);
         if (tx.type === "income") {
           if (!(tx.notReceivedMonths || []).includes(key)) income += amountForMonth(tx, key);
-        } else {
+        } else if (!(tx.skipMonths || []).includes(key)) {
           paid += amountForMonth(tx, key);
         }
         index += tx.yearly ? 12 : 1;
@@ -555,7 +692,11 @@ function updateSummary(items) {
 
         if (tx.type === "income") {
           if (!(tx.notReceivedMonths || []).includes(key)) wallet += amountForMonth(tx, key);
+        } else if ((tx.skipMonths || []).includes(key)) {
+          /* este mês foi para o cartão: não conta aqui */
         } else if ((tx.paidMonths || []).includes(key)) {
+          wallet -= amountForMonth(tx, key);
+        } else if ((tx.schedMonths || {})[key]) {
           wallet -= amountForMonth(tx, key);
         } else {
           wallet -= Math.min((tx.partialMonths || {})[key] || 0, amountForMonth(tx, key));
@@ -567,6 +708,7 @@ function updateSummary(items) {
     } else {
       if (tx.type === "income" && tx.date <= today && !tx.notReceived) wallet += tx.amount;
       if ((tx.type === "expense" || tx.type === "card") && tx.paid) wallet -= tx.amount;
+      else if (tx.type === "expense" && tx.sched) wallet -= tx.amount;
       else if (tx.type === "expense" || tx.type === "card") wallet -= Math.min(Number(tx.partial) || 0, tx.amount);
     }
   });
@@ -580,6 +722,14 @@ function updateSummary(items) {
 
   const cardTotal = items.filter(tx => tx.type === "card" && !tx.paid).reduce((sum, tx) => sum + leftOf(tx), 0);
   document.getElementById("cardTotal").textContent = money(cardTotal);
+
+  const reserved = schedTotal();
+  const schedBox = document.querySelector(".f-sched");
+  if (schedBox) {
+    schedBox.hidden = !(settings.view.sched && reserved > 0);
+    document.getElementById("schedTotal").textContent = money(reserved);
+    setText("lblSched", t("schedBox"));
+  }
 
   document.getElementById("totalExpenses").textContent = money(total);
   document.getElementById("remaining").textContent = money(remaining);
@@ -609,14 +759,14 @@ function getOverdueExpenses() {
         const key = monthKey(occurrence);
         const day = dateString(occurrence);
 
-        if (day < today && !(tx.paidMonths || []).includes(key)) {
+        if (day < today && !(tx.paidMonths || []).includes(key) && !(tx.skipMonths || []).includes(key) && !(tx.schedMonths || {})[key]) {
           overdue.push({ description: tx.description, amount: Math.max(0, amountForMonth(tx, key) - ((tx.partialMonths || {})[key] || 0)), date: day });
         }
 
         index += tx.yearly ? 12 : 1;
         occurrence = addMonths(start, index);
       }
-    } else if (!tx.paid && tx.date < today) {
+    } else if (!tx.paid && !tx.sched && tx.date < today) {
       overdue.push({ description: tx.description, amount: Math.max(0, tx.amount - (Number(tx.partial) || 0)), date: tx.date });
     }
   });
@@ -845,6 +995,15 @@ function transactionOptions(tx) {
       addModalButton(menu, t("partialPay"), () => { overlay.remove(); openPartial(tx); });
       if (partialOf(tx) > 0) {
         addModalButton(menu, t("partialClear"), () => { overlay.remove(); clearPartial(tx); });
+      }
+      if (tx.type === "expense" && (settings.view.sched || schedOf(tx))) {
+        addModalButton(menu, schedOf(tx) ? t("schedCancel") : t("schedBtn"), () => {
+          overlay.remove();
+          if (schedOf(tx)) setSched(tx, null); else openSchedule(tx);
+        });
+      }
+      if (tx.type === "expense") {
+        addModalButton(menu, t("payCardBtn"), () => { overlay.remove(); openPayWithCard(tx); });
       }
     }
   }

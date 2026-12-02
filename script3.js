@@ -67,7 +67,7 @@ Object.assign(I18N.es, {
 const VIEW_GROUPS = [
   ["viewMain", ["totalPay", "totalRemaining", "wallet", "cardTotal", "charts", "filters", "vaults", "scan"]],
   ["viewAlerts", ["alertOverdue", "alertSoon", "alertBudget", "alertBackup"]],
-  ["viewExtras", ["compare", "yearly", "notes", "sort", "swipe", "overdueHighlight", "merge", "plan"]]
+  ["viewExtras", ["compare", "yearly", "notes", "sort", "swipe", "overdueHighlight", "merge", "plan", "sched"]]
 ];
 
 function applyView() {
@@ -1254,6 +1254,24 @@ function renderPlanPage(box, overlay) {
 document.getElementById("planButton").addEventListener("click", openPlanPage);
 function applyPlanLabels() { setText("planButtonText", t("planBtn")); }
 
+Object.assign(I18N.pt, {
+  v_sched: "Agendar pagamento (caixinha Agendado)", schedBtn: "📅 Agendar pagamento", schedCancel: "Cancelar agendamento",
+  schedTitle: "Agendar pagamento", schedDate: "Dia do débito", schedBank: "Banco ou conta (opcional)", schedBankPh: "Ex.: Nubank",
+  schedBadDate: "Escolha o dia do débito (hoje ou depois).", scheduledOn: "Agendada para {d}", schedBox: "Agendado",
+  payCardBtn: "💳 Pagar com cartão de crédito", payCardTitle: "Pagar com qual cartão?", payCardDone: "Passou para o cartão."
+});
+Object.assign(I18N.en, {
+  v_sched: "Schedule payment (Scheduled box)", schedBtn: "📅 Schedule payment", schedCancel: "Cancel scheduling",
+  schedTitle: "Schedule payment", schedDate: "Debit day", schedBank: "Bank or account (optional)", schedBankPh: "E.g.: Chase",
+  schedBadDate: "Pick the debit day (today or later).", scheduledOn: "Scheduled for {d}", schedBox: "Scheduled",
+  payCardBtn: "💳 Pay with credit card", payCardTitle: "Which card?", payCardDone: "Moved to the card."
+});
+Object.assign(I18N.es, {
+  v_sched: "Programar pago (caja Programado)", schedBtn: "📅 Programar pago", schedCancel: "Cancelar programación",
+  schedTitle: "Programar pago", schedDate: "Día del débito", schedBank: "Banco o cuenta (opcional)", schedBankPh: "Ej.: Santander",
+  schedBadDate: "Elige el día del débito (hoy o después).", scheduledOn: "Programada para {d}", schedBox: "Programado",
+  payCardBtn: "💳 Pagar con tarjeta de crédito", payCardTitle: "¿Con qué tarjeta?", payCardDone: "Pasó a la tarjeta."
+});
 Object.assign(I18N.pt, { walletProj: "Carteira prevista", wbProjHelp: "Previsão: o que deve sobrar até o fim do mês anterior, contando tudo que vence até lá como recebido e pago. O que entra neste mês ainda não conta." });
 Object.assign(I18N.en, { walletProj: "Projected wallet", wbProjHelp: "Forecast: what should be left by the end of the previous month, counting everything due until then as received and paid. This month's income is not counted yet." });
 Object.assign(I18N.es, { walletProj: "Cartera prevista", wbProjHelp: "Previsión: lo que debería sobrar hasta el fin del mes anterior, contando todo lo vencido hasta entonces como recibido y pagado. Lo de este mes aún no cuenta." });
@@ -1337,7 +1355,9 @@ function walletBreakdown() {
         const shown = monthKey(occurrence);
 
         if (tx.type === "income") { if (!(tx.notReceivedMonths || []).includes(key)) add(shown, tx, amountForMonth(tx, key), 1); }
+        else if ((tx.skipMonths || []).includes(key)) { /* foi para o cartão */ }
         else if ((tx.paidMonths || []).includes(key)) add(shown, tx, amountForMonth(tx, key), -1);
+        else if ((tx.schedMonths || {})[key]) add(shown, tx, amountForMonth(tx, key), -1);
         else if (((tx.partialMonths || {})[key] || 0) > 0) add(shown, tx, Math.min(tx.partialMonths[key], amountForMonth(tx, key)), -1);
 
         index += tx.yearly ? 12 : 1;
@@ -1347,6 +1367,7 @@ function walletBreakdown() {
       const shown = String(tx.date).slice(0, 7);
       if (tx.type === "income" && tx.date <= today && !tx.notReceived) add(shown, tx, tx.amount, 1);
       if ((tx.type === "expense" || tx.type === "card") && tx.paid) add(shown, tx, tx.amount, -1);
+      else if (tx.type === "expense" && tx.sched) add(shown, tx, tx.amount, -1);
       else if ((tx.type === "expense" || tx.type === "card") && Number(tx.partial) > 0) add(shown, tx, Math.min(Number(tx.partial), tx.amount), -1);
     }
   });
@@ -1837,6 +1858,7 @@ function endDrag() {
 
 /* ---------- BOTÃO DE EXPLICAÇÃO (ⓘ) AO LADO DE CADA FUNÇÃO ---------- */
 const INFO_PT = {
+  sched: ["Agendar pagamento", "Para quando você agenda o pagamento no seu banco.\n\n1) Toque na conta e escolha \"Agendar pagamento\".\n2) Informe o dia do débito e, se quiser, o banco.\n3) O valor sai da Carteira na hora e fica na caixinha \"Agendado\", lá embaixo.\n4) No dia do débito, a conta vira paga sozinha.\n\nPara desfazer, toque na conta e escolha \"Cancelar agendamento\"."],
   plan: ["Planejamento mensal", "Abre uma página só para o seu orçamento.\n\n1) Informe quanto você recebe por mês.\n2) Liste os gastos fixos que não dá para cortar (aluguel, luz, água, internet, mercado básico...). O app soma e mostra quanto sobra.\n3) Crie metas de gasto, como \"Lazer R$ 200\". Escolhendo uma categoria, ele acompanha quanto você já gastou neste mês.\n4) Veja a sugestão de quanto gastar em cada coisa, pensada para quem mora sozinho, e aplique se quiser.\n\nA sugestão é só uma estimativa para você ter uma noção."],
   income: ["Recebimento atrasado", "Toda entrada com data que já passou conta como recebida e soma na Carteira.\n\nSe o dinheiro ainda não chegou, toque na entrada e escolha \"Ainda não recebi\". Ela deixa de somar na Carteira, aparece como recebimento atrasado (em vermelho) e entra no aviso do topo.\n\nQuando o dinheiro chegar, toque nela e escolha \"Marcar como recebida\"."],
   totalPay: ["Total a pagar", "Soma de todas as despesas do mês que está na tela, as já pagas e as que ainda faltam pagar.\n\nNão entram aqui as entradas de dinheiro nem as compras no cartão de crédito (elas aparecem no quadro Cartão de crédito).\n\nMuda quando você troca de mês nas setas."],
