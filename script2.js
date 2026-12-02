@@ -25,7 +25,8 @@ function isValidCustomCategory(c) {
 /* Ordem: as 9 fixas, depois as suas, e "Geral" sempre por último. */
 function rebuildCategories() {
   const geral = BUILTIN_CATEGORIES.find(c => c.key === "geral");
-  const fixed = BUILTIN_CATEGORIES.filter(c => c.key !== "geral");
+  const removed = settings.removedCats || [];
+  const fixed = BUILTIN_CATEGORIES.filter(c => c.key !== "geral" && !removed.includes(c.key));
   const custom = (settings.customCategories || []).map((c, i) => ({
     key: c.key, emoji: c.emoji || "🏷️", name: c.name, custom: true, color: c.color || CUSTOM_COLORS[i % CUSTOM_COLORS.length]
   }));
@@ -379,6 +380,29 @@ function updateSoonAlert() {
   box.hidden = false;
 }
 
+/* Avisa uma vez só (por categoria, por mês) quando um limite estoura. Depois só continua contando. */
+function warnBudgetOnce() {
+  const today = new Date();
+  if (monthKey(currentDate) !== monthKey(today)) return;
+  if (document.querySelector(".action-overlay:not([hidden])") || !document.getElementById("txOverlay").hidden) return;
+  const key = monthKey(today);
+  const warned = settings.budgetWarned[key] || [];
+  const fresh = budgetRows().filter(r => r.spent > r.limit && !warned.includes(r.cat.key));
+  if (!fresh.length) return;
+
+  settings.budgetWarned = { [key]: [...warned, ...fresh.map(r => r.cat.key)] };
+  saveSettings();
+
+  const text = fresh.map(r => t("budgetOverOnce")
+    .replace("{c}", r.cat.emoji + " " + categoryName(r.cat))
+    .replace("{p}", Math.round(r.spent / r.limit * 100))
+    .replace("{s}", money(r.spent))
+    .replace("{l}", money(r.limit))).join("\n");
+  const { overlay, menu } = showModal(t("budgetOverTitle"), text);
+  menu.querySelector("p").style.whiteSpace = "pre-line";
+  addModalButton(menu, t("ok"), () => overlay.remove());
+}
+
 function updateBackupAlert() {
   const box = document.getElementById("backupAlert");
   if (!box) return;
@@ -553,7 +577,7 @@ function renderCustomCatList() {
     del.type = "button";
     del.textContent = "✕";
     del.setAttribute("aria-label", t("del") + " " + c.name);
-    del.addEventListener("click", () => deleteCustomCategory(c.key));
+    del.addEventListener("click", () => deleteCategory(c.key));
 
     row.append(label, del);
     box.appendChild(row);
@@ -852,7 +876,7 @@ Object.assign(I18N.pt, {
   budgetSet: "Orçamento por categoria", budgetBtn: "Definir orçamentos", budgetTitle: "Orçamento mensal",
   budgetHelp: "Limite de gasto por mês em cada categoria. Deixe vazio para não ter limite.",
   budgetAlertTitle: "Atenção aos orçamentos do mês:",
-  budgetNear: "{c}: {p}% do limite ({s} de {l})", budgetOver: "{c}: limite estourado ({s} de {l})",
+  budgetNear: "{c}: {p}% do limite ({s} de {l})", budgetOver: "{c}: {p}% do limite, estourou ({s} de {l})",
   budgetsTitle: "Orçamentos do mês",
   initialLabel: "Saldo inicial da carteira", initialHelp: "Quanto você já tinha na carteira antes de usar o app.",
   scopeTitle: "Alterar o valor", scopeText: "Esta conta se repete todo mês. Onde aplicar o novo valor?",
@@ -895,7 +919,7 @@ Object.assign(I18N.en, {
   budgetSet: "Budget by category", budgetBtn: "Set budgets", budgetTitle: "Monthly budget",
   budgetHelp: "Monthly spending limit for each category. Leave empty for no limit.",
   budgetAlertTitle: "Watch your budgets this month:",
-  budgetNear: "{c}: {p}% of the limit ({s} of {l})", budgetOver: "{c}: limit exceeded ({s} of {l})",
+  budgetNear: "{c}: {p}% of the limit ({s} of {l})", budgetOver: "{c}: {p}% of the limit, exceeded ({s} of {l})",
   budgetsTitle: "Budgets this month",
   initialLabel: "Starting wallet balance", initialHelp: "How much you already had in your wallet before using the app.",
   scopeTitle: "Change the amount", scopeText: "This bill repeats every month. Where should the new amount apply?",
@@ -938,7 +962,7 @@ Object.assign(I18N.es, {
   budgetSet: "Presupuesto por categoría", budgetBtn: "Definir presupuestos", budgetTitle: "Presupuesto mensual",
   budgetHelp: "Límite de gasto al mes en cada categoría. Déjalo vacío para no tener límite.",
   budgetAlertTitle: "Atención a los presupuestos del mes:",
-  budgetNear: "{c}: {p}% del límite ({s} de {l})", budgetOver: "{c}: límite superado ({s} de {l})",
+  budgetNear: "{c}: {p}% del límite ({s} de {l})", budgetOver: "{c}: {p}% del límite, superado ({s} de {l})",
   budgetsTitle: "Presupuestos del mes",
   initialLabel: "Saldo inicial de la cartera", initialHelp: "Cuánto tenías en la cartera antes de usar la app.",
   scopeTitle: "Cambiar el valor", scopeText: "Esta cuenta se repite cada mes. ¿Dónde aplicar el nuevo valor?",
@@ -1235,11 +1259,12 @@ function updateBudgetAlert() {
   const box = document.getElementById("budgetAlert");
   if (!box) return;
 
+  warnBudgetOnce();
   const rows = budgetRows().filter(r => r.spent / r.limit >= 0.8);
   box.innerHTML = "";
   if (!rows.length) { box.hidden = true; return; }
 
-  const over = rows.some(r => r.spent >= r.limit);
+  const over = rows.some(r => r.spent > r.limit);
   box.className = over ? "alerta" : "alerta aviso";
 
   const title = document.createElement("strong");
@@ -1248,7 +1273,7 @@ function updateBudgetAlert() {
   const ul = document.createElement("ul");
   rows.forEach(r => {
     const li = document.createElement("li");
-    const text = r.spent >= r.limit ? t("budgetOver") : t("budgetNear");
+    const text = r.spent > r.limit ? t("budgetOver") : t("budgetNear");
     li.textContent = text
       .replace("{c}", r.cat.emoji + " " + categoryName(r.cat))
       .replace("{p}", Math.round(r.spent / r.limit * 100))
@@ -1288,7 +1313,7 @@ function appendBudgets(box) {
     const bar = document.createElement("div");
     bar.className = "budget-bar";
     const fill = document.createElement("div");
-    fill.className = "budget-fill" + (percent >= 100 ? " over" : percent >= 80 ? " warn" : "");
+    fill.className = "budget-fill" + (percent > 100 ? " over" : percent >= 80 ? " warn" : "");
     fill.style.width = Math.min(100, percent).toFixed(1) + "%";
     bar.appendChild(fill);
 
@@ -1299,22 +1324,78 @@ function appendBudgets(box) {
   box.appendChild(wrap);
 }
 
-function openBudgetModal() {
+/* draft: valores digitados que ainda não foram salvos (para não perder ao excluir uma categoria). */
+function openBudgetModal(draft) {
   if (document.querySelector(".action-overlay:not(#settingsOverlay)")) return;
   const { overlay, menu } = showModal(t("budgetTitle"), t("budgetHelp"));
   const inputs = [];
+  const current = draft && typeof draft === "object" ? draft : null;
+
+  const totalBox = document.createElement("div");
+  totalBox.className = "budget-total";
+  const totalLabel = document.createElement("span");
+  totalLabel.textContent = t("budgetTotal");
+  const totalValue = document.createElement("strong");
+  totalBox.append(totalLabel, totalValue);
+
+  const readValues = () => {
+    const values = {};
+    inputs.forEach(([key, input]) => { values[key] = input.value; });
+    return values;
+  };
+  const updateTotal = () => {
+    let sum = 0;
+    inputs.forEach(([, input]) => { const v = parseMoneyText(input.value); if (v > 0) sum += v; });
+    totalValue.textContent = money(sum);
+  };
 
   CATEGORIES.forEach(c => {
     const label = document.createElement("label");
     label.textContent = c.emoji + " " + categoryName(c);
+    const line = document.createElement("div");
+    line.className = "budget-edit-line";
     const input = document.createElement("input");
     input.type = "text";
     input.inputMode = "decimal";
     input.placeholder = "0,00";
-    input.value = moneyInputText(priv.budgets[c.key]);
-    menu.append(label, input);
+    input.value = current && key_in(current, c.key) ? current[c.key] : moneyInputText(priv.budgets[c.key]);
+    input.addEventListener("input", updateTotal);
+    line.appendChild(input);
+
+    if (c.key !== "geral") {
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "budget-del";
+      del.textContent = "✕";
+      del.setAttribute("aria-label", t("catDelTitle") + " " + categoryName(c));
+      del.addEventListener("click", () => {
+        const kept = readValues();
+        delete kept[c.key];
+        overlay.remove();
+        deleteCategory(c.key, () => openBudgetModal(kept), () => openBudgetModal(readValuesFallback(kept, c.key, input.value)));
+      });
+      line.appendChild(del);
+    }
+
+    menu.append(label, line);
     inputs.push([c.key, input]);
   });
+
+  menu.appendChild(totalBox);
+  updateTotal();
+
+  if ((settings.removedCats || []).length) {
+    addModalButton(menu, t("catRestore"), () => {
+      const kept = readValues();
+      settings.removedCats = [];
+      saveSettings();
+      rebuildCategories();
+      applyChartLabels();
+      overlay.remove();
+      render();
+      openBudgetModal(kept);
+    });
+  }
 
   addModalButton(menu, t("save"), () => {
     const budgets = {};
@@ -1328,6 +1409,34 @@ function openBudgetModal() {
     render();
   });
   addModalButton(menu, t("cancel"), () => overlay.remove(), "cancel-action");
+}
+
+function key_in(obj, key) { return Object.prototype.hasOwnProperty.call(obj, key); }
+function readValuesFallback(kept, key, value) { const back = { ...kept }; back[key] = value; return back; }
+
+/* Exclui qualquer categoria (fixa ou sua). As despesas dela passam a aparecer em Geral; o histórico não é apagado. */
+function deleteCategory(key, onDone, onCancel) {
+  const cat = CATEGORY_BY_KEY[key];
+  if (!cat || key === "geral") return;
+
+  const { overlay, menu } = showModal(t("catDelTitle") + " " + cat.emoji + " " + categoryName(cat), t("catDelText"));
+
+  addModalButton(menu, t("delYes"), () => {
+    if (cat.custom) {
+      settings.customCategories = settings.customCategories.filter(c => c.key !== key);
+    } else if (!settings.removedCats.includes(key)) {
+      settings.removedCats.push(key);
+    }
+    if (priv.budgets[key]) { delete priv.budgets[key]; saveData(); }
+    saveSettings();
+    rebuildCategories();
+    applyChartLabels();
+    overlay.remove();
+    render();
+    if (onDone) onDone();
+  }, "delete-action");
+
+  addModalButton(menu, t("delNo"), () => { overlay.remove(); if (onCancel) onCancel(); }, "cancel-action");
 }
 
 document.getElementById("budgetButton").addEventListener("click", openBudgetModal);

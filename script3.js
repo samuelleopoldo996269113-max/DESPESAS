@@ -2024,6 +2024,154 @@ Object.assign(I18N.pt, { backExit: "Aperte voltar de novo para sair" });
 Object.assign(I18N.en, { backExit: "Press back again to exit" });
 Object.assign(I18N.es, { backExit: "Presiona atrás otra vez para salir" });
 
+/* ---------- TELA DO ORÇAMENTO (botão no topo) ---------- */
+Object.assign(I18N.pt, {
+  budgetTotal: "Total do orçamento", catRestore: "Restaurar categorias padrão",
+  budgetOverTitle: "Limite estourado",
+  budgetOverOnce: "{c}: você passou do limite. Já são {p}% ({s} de {l}). O app continua contando normalmente.",
+  bpTitle: "Orçamento do mês", bpOpen: "Orçamento do mês", bpSpentOf: "{s} de {l}",
+  bpLeft: "Faltam {v}", bpOver: "Passou {v} do limite", bpExact: "Limite atingido",
+  bpSummary: "Resumo do mês", bpTotalSpent: "Total gasto nas categorias com limite",
+  bpTotalLimit: "Total do orçamento", bpCats: "Por categoria",
+  bpNoLimit: "Gastos sem limite definido", bpNoLimitNone: "Nenhum gasto fora do orçamento neste mês.",
+  bpEmpty: "Você ainda não definiu limites. Defina em ⋮ (três pontinhos) > Orçamento por categoria.",
+  bpUsed: "{p}% usado"
+});
+Object.assign(I18N.en, {
+  budgetTotal: "Budget total", catRestore: "Restore default categories",
+  budgetOverTitle: "Limit exceeded",
+  budgetOverOnce: "{c}: you went over the limit. Now at {p}% ({s} of {l}). The app keeps counting as usual.",
+  bpTitle: "Monthly budget", bpOpen: "Monthly budget", bpSpentOf: "{s} of {l}",
+  bpLeft: "{v} left", bpOver: "{v} over the limit", bpExact: "Limit reached",
+  bpSummary: "Month summary", bpTotalSpent: "Total spent in budgeted categories",
+  bpTotalLimit: "Budget total", bpCats: "By category",
+  bpNoLimit: "Spending without a limit", bpNoLimitNone: "No spending outside the budget this month.",
+  bpEmpty: "You haven't set any limits yet. Set them in ⋮ (menu) > Budget by category.",
+  bpUsed: "{p}% used"
+});
+Object.assign(I18N.es, {
+  budgetTotal: "Total del presupuesto", catRestore: "Restaurar categorías predeterminadas",
+  budgetOverTitle: "Límite superado",
+  budgetOverOnce: "{c}: pasaste el límite. Ya es {p}% ({s} de {l}). La app sigue contando normalmente.",
+  bpTitle: "Presupuesto del mes", bpOpen: "Presupuesto del mes", bpSpentOf: "{s} de {l}",
+  bpLeft: "Faltan {v}", bpOver: "{v} por encima del límite", bpExact: "Límite alcanzado",
+  bpSummary: "Resumen del mes", bpTotalSpent: "Total gastado en categorías con límite",
+  bpTotalLimit: "Total del presupuesto", bpCats: "Por categoría",
+  bpNoLimit: "Gastos sin límite definido", bpNoLimitNone: "Ningún gasto fuera del presupuesto este mes.",
+  bpEmpty: "Aún no definiste límites. Defínelos en ⋮ (menú) > Presupuesto por categoría.",
+  bpUsed: "{p}% usado"
+});
+
+function budgetBarEl(ratio) {
+  const bar = planEl("div", null, "plan-bar");
+  const fill = document.createElement("i");
+  fill.className = ratio > 1 ? "over" : ratio >= 0.8 ? "warn" : "";
+  fill.style.width = Math.min(100, Math.round(ratio * 100)) + "%";
+  bar.appendChild(fill);
+  return bar;
+}
+
+function openBudgetPage() {
+  if (document.querySelector(".plan-page")) return;
+  if (!document.getElementById("txOverlay").hidden) return;
+  const overlay = document.createElement("div");
+  overlay.className = "action-overlay plan-page";
+  const box = document.createElement("div");
+  box.className = "plan-box";
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
+  let date = new Date(currentDate.getFullYear(), currentDate.getMonth(), 1);
+
+  const draw = () => {
+    box.innerHTML = "";
+    const head = planEl("div", null, "plan-head");
+    const close = planEl("button", "✕");
+    close.type = "button";
+    close.setAttribute("aria-label", t("planClose"));
+    close.addEventListener("click", () => overlay.remove());
+    head.append(planEl("h2", t("bpTitle")), close);
+    box.appendChild(head);
+
+    /* mês */
+    const nav = planEl("div", null, "bp-month");
+    const prev = planEl("button", "‹"); prev.type = "button"; prev.setAttribute("aria-label", t("prevMonthLabel"));
+    const next = planEl("button", "›"); next.type = "button"; next.setAttribute("aria-label", t("nextMonthLabel"));
+    const name = date.toLocaleDateString(I18N[settings.lang].locale, { month: "long", year: "numeric" });
+    prev.addEventListener("click", () => { date = new Date(date.getFullYear(), date.getMonth() - 1, 1); draw(); });
+    next.addEventListener("click", () => { date = new Date(date.getFullYear(), date.getMonth() + 1, 1); draw(); });
+    nav.append(prev, planEl("strong", name.charAt(0).toUpperCase() + name.slice(1)), next);
+    box.appendChild(nav);
+
+    const spent = spentByCategory(date);
+    const rows = CATEGORIES.filter(c => priv.budgets[c.key] > 0)
+      .map(c => ({ cat: c, limit: priv.budgets[c.key], spent: spent[c.key] || 0 }));
+
+    if (!rows.length) {
+      box.appendChild(planEl("div", t("bpEmpty"), "plan-card plan-small"));
+    } else {
+      /* resumo */
+      const totalLimit = rows.reduce((a, r) => a + r.limit, 0);
+      const totalSpent = rows.reduce((a, r) => a + r.spent, 0);
+      const ratio = totalLimit ? totalSpent / totalLimit : 0;
+      box.appendChild(planEl("h3", t("bpSummary")));
+      const sum = planEl("div", null, "plan-card");
+      const big = planEl("div", null, "bp-big");
+      big.append(planEl("span", money(totalSpent)), planEl("b", t("bpUsed").replace("{p}", Math.round(ratio * 100)), ratio > 1 ? "plan-neg" : ""));
+      sum.append(big, planEl("div", t("bpTotalSpent"), "plan-small"), budgetBarEl(ratio));
+      const lines = [[t("bpTotalLimit"), money(totalLimit), ""],
+        totalSpent > totalLimit ? [t("bpOver").replace("{v}", ""), money(totalSpent - totalLimit), "plan-neg"]
+                                : [t("bpLeft").replace("{v}", ""), money(totalLimit - totalSpent), "plan-pos"]];
+      lines.forEach(([label, value, cls], i) => {
+        const row = planEl("div", null, "plan-sum" + (i === 1 ? " total" : ""));
+        row.append(planEl("span", label.trim()), planEl("span", value, cls));
+        sum.appendChild(row);
+      });
+      box.appendChild(sum);
+
+      /* categorias */
+      box.appendChild(planEl("h3", t("bpCats")));
+      rows.forEach(r => {
+        const pct = r.spent / r.limit;
+        const card = planEl("div", null, "plan-card");
+        const top = planEl("div", null, "bp-top");
+        top.append(planEl("span", r.cat.emoji + " " + categoryName(r.cat)),
+          planEl("b", Math.round(pct * 100) + "%", pct > 1 ? "plan-neg" : pct >= 0.8 ? "bp-warn" : "plan-pos"));
+        const info = planEl("div", null, "bp-info");
+        const status = r.spent > r.limit ? t("bpOver").replace("{v}", money(r.spent - r.limit))
+          : r.spent === r.limit ? t("bpExact") : t("bpLeft").replace("{v}", money(r.limit - r.spent));
+        info.append(planEl("span", t("bpSpentOf").replace("{s}", money(r.spent)).replace("{l}", money(r.limit))),
+          planEl("span", status, r.spent > r.limit ? "plan-neg" : ""));
+        card.append(top, budgetBarEl(pct), info);
+        box.appendChild(card);
+      });
+    }
+
+    /* gastos de categorias sem limite */
+    const free = CATEGORIES.filter(c => !(priv.budgets[c.key] > 0) && (spent[c.key] || 0) > 0);
+    box.appendChild(planEl("h3", t("bpNoLimit")));
+    if (!free.length) box.appendChild(planEl("div", t("bpNoLimitNone"), "plan-small"));
+    else {
+      const card = planEl("div", null, "plan-card");
+      free.forEach(c => {
+        const row = planEl("div", null, "plan-sum");
+        row.append(planEl("span", c.emoji + " " + categoryName(c)), planEl("b", money(spent[c.key])));
+        card.appendChild(row);
+      });
+      box.appendChild(card);
+    }
+  };
+  draw();
+}
+
+document.getElementById("budgetTopButton").addEventListener("click", openBudgetPage);
+function applyBudgetTopLabel() {
+  const b = document.getElementById("budgetTopButton");
+  b.setAttribute("aria-label", t("bpOpen"));
+  b.title = t("bpOpen");
+}
+const _applyLanguageBP = applyLanguage;
+applyLanguage = function () { _applyLanguageBP.apply(this, arguments); applyBudgetTopLabel(); };
+
 /* ---------- INICIAR ---------- */
 loadSettings();
 rebuildCategories();

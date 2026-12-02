@@ -4,7 +4,7 @@ let currentDate = new Date();
 const STORAGE_KEY = "minhasDespesas";
 const SETTINGS_KEY = "minhasDespesasConfig";
 
-const settings = { lang: "pt", mode: "light", color: "none", cardDay: 0, cardNext: true, customCategories: [], cards: [], soonDays: 3, view: {}, currency: "auto" };
+const settings = { lang: "pt", mode: "light", color: "none", cardDay: 0, cardNext: true, customCategories: [], cards: [], soonDays: 3, view: {}, currency: "auto", removedCats: [], budgetWarned: {} };
 
 /* Itens da tela que a pessoa pode ligar e desligar (Configurações > Exibição). */
 const VIEW_KEYS = ["totalPay", "totalRemaining", "wallet", "cardTotal", "charts", "filters", "vaults", "scan",
@@ -165,6 +165,14 @@ function loadSettings() {
       if (saved.cardNext === false) settings.cardNext = false;
       if (Array.isArray(saved.customCategories)) {
         settings.customCategories = saved.customCategories.filter(isValidCustomCategory).slice(0, MAX_CUSTOM_CATEGORIES);
+      }
+      if (Array.isArray(saved.removedCats)) {
+        settings.removedCats = saved.removedCats.filter(k => typeof k === "string" && k !== "geral");
+      }
+      if (saved.budgetWarned && typeof saved.budgetWarned === "object") {
+        Object.keys(saved.budgetWarned).forEach(m => {
+          if (/^\d{4}-\d{2}$/.test(m) && Array.isArray(saved.budgetWarned[m])) settings.budgetWarned[m] = saved.budgetWarned[m].filter(k => typeof k === "string");
+        });
       }
       if (CURRENCIES.includes(saved.currency)) settings.currency = saved.currency;
       const soon = Math.floor(Number(saved.soonDays));
