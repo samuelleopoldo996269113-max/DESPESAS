@@ -1025,9 +1025,19 @@ Object.assign(I18N.es, {
 const PLAN_SPLIT = [["alimentacao", 0.35], ["lazer", 0.15], ["transporte", 0.15], ["compras", 0.10], ["saude", 0.10], ["cuidados", 0.05], ["", 0.10]];
 const PLAN_QUICK = ["Aluguel", "Luz", "Água", "Internet", "Mercado", "Gás"];
 
+/* Despesas mensais lançadas na lista principal: entram sozinhas nos gastos fixos (dá para tirar uma a uma). */
+function planAutoItems() {
+  const key = monthKey(currentDate);
+  const off = priv.plan.autoOff || [];
+  return transactions
+    .filter(tx => tx.type === "expense" && tx.repeat === "monthly" && !tx.yearly)
+    .map(tx => ({ id: tx.id, name: tx.description, amount: amountForMonth(tx, key), on: !off.includes(tx.id) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
 function planTotals() {
   const plan = priv.plan;
-  const fixed = plan.fixed.reduce((sum, x) => sum + x.amount, 0);
+  const fixed = plan.fixed.reduce((sum, x) => sum + x.amount, 0) + planAutoItems().filter(x => x.on).reduce((sum, x) => sum + x.amount, 0);
   const goals = plan.goals.reduce((sum, x) => sum + x.amount, 0);
   const left = plan.income - fixed;
   return { income: plan.income, fixed, goals, left, free: left - goals };
@@ -1161,6 +1171,24 @@ function renderPlanPage(box, overlay) {
     row.addEventListener("click", () => planItemModal("fixed", item, box, overlay));
     box.appendChild(row);
   });
+  const auto = planAutoItems();
+  if (auto.length) {
+    box.appendChild(planEl("div", t("planAutoTitle"), "plan-small"));
+    auto.forEach(item => {
+      const row = planEl("div", null, "plan-row");
+      row.style.opacity = item.on ? "1" : ".5";
+      row.append(planEl("span", (item.on ? "🔁 " : "⏸ ") + item.name), planEl("b", item.on ? money(item.amount) : t("planAutoOff")));
+      row.addEventListener("click", () => {
+        const off = new Set(plan.autoOff || []);
+        if (off.has(item.id)) off.delete(item.id); else off.add(item.id);
+        plan.autoOff = [...off];
+        planSave();
+        renderPlanPage(box, overlay);
+      });
+      box.appendChild(row);
+    });
+    box.appendChild(planEl("div", t("planAutoHelp"), "plan-small"));
+  }
   const addFixed = planEl("button", t("planAddFixed"), "plan-add");
   addFixed.type = "button";
   addFixed.addEventListener("click", () => planItemModal("fixed", null, box, overlay));
@@ -1254,6 +1282,9 @@ function renderPlanPage(box, overlay) {
 document.getElementById("planButton").addEventListener("click", openPlanPage);
 function applyPlanLabels() { setText("planButtonText", t("planBtn")); }
 
+Object.assign(I18N.pt, { planAutoTitle: "Das suas despesas mensais (entram sozinhas):", planAutoOff: "fora da conta", planAutoHelp: "Toque em uma para tirar ou voltar para a conta. Os limites por categoria agora são as metas abaixo.", bpEdit: "✏️ Definir limites (metas do planejamento)" });
+Object.assign(I18N.en, { planAutoTitle: "From your monthly bills (added automatically):", planAutoOff: "not counted", planAutoHelp: "Tap one to remove it from or add it back to the total. Category limits are now the goals below.", bpEdit: "✏️ Set limits (plan goals)" });
+Object.assign(I18N.es, { planAutoTitle: "De tus gastos mensuales (entran solos):", planAutoOff: "fuera de la cuenta", planAutoHelp: "Toca uno para quitarlo o volver a ponerlo. Los límites por categoría ahora son las metas de abajo.", bpEdit: "✏️ Definir límites (metas del plan)" });
 Object.assign(I18N.pt, {
   v_sched: "Agendar pagamento (caixinha Agendado)", schedBtn: "📅 Agendar pagamento", schedCancel: "Cancelar agendamento",
   schedTitle: "Agendar pagamento", schedDate: "Dia do débito", schedBank: "Banco ou conta (opcional)", schedBankPh: "Ex.: Nubank",
@@ -2115,7 +2146,7 @@ Object.assign(I18N.pt, {
   bpSummary: "Resumo do mês", bpTotalSpent: "Total gasto nas categorias com limite",
   bpTotalLimit: "Total do orçamento", bpCats: "Por categoria",
   bpNoLimit: "Gastos sem limite definido", bpNoLimitNone: "Nenhum gasto fora do orçamento neste mês.",
-  bpEmpty: "Você ainda não definiu limites. Defina em ⋮ (três pontinhos) > Orçamento por categoria.",
+  bpEmpty: "Você ainda não definiu limites. Defina nas metas do Planejamento mensal.",
   bpUsed: "{p}% usado"
 });
 Object.assign(I18N.en, {
@@ -2127,7 +2158,7 @@ Object.assign(I18N.en, {
   bpSummary: "Month summary", bpTotalSpent: "Total spent in budgeted categories",
   bpTotalLimit: "Budget total", bpCats: "By category",
   bpNoLimit: "Spending without a limit", bpNoLimitNone: "No spending outside the budget this month.",
-  bpEmpty: "You haven't set any limits yet. Set them in ⋮ (menu) > Budget by category.",
+  bpEmpty: "You haven't set any limits yet. Set them in the goals of the Monthly plan.",
   bpUsed: "{p}% used"
 });
 Object.assign(I18N.es, {
@@ -2139,7 +2170,7 @@ Object.assign(I18N.es, {
   bpSummary: "Resumen del mes", bpTotalSpent: "Total gastado en categorías con límite",
   bpTotalLimit: "Total del presupuesto", bpCats: "Por categoría",
   bpNoLimit: "Gastos sin límite definido", bpNoLimitNone: "Ningún gasto fuera del presupuesto este mes.",
-  bpEmpty: "Aún no definiste límites. Defínelos en ⋮ (menú) > Presupuesto por categoría.",
+  bpEmpty: "Aún no definiste límites. Defínelos en las metas del Plan mensual.",
   bpUsed: "{p}% usado"
 });
 
@@ -2184,8 +2215,9 @@ function openBudgetPage() {
     box.appendChild(nav);
 
     const spent = spentByCategory(date);
-    const rows = CATEGORIES.filter(c => priv.budgets[c.key] > 0)
-      .map(c => ({ cat: c, limit: priv.budgets[c.key], spent: spent[c.key] || 0 }));
+    const limits = budgetLimits();
+    const rows = CATEGORIES.filter(c => limits[c.key] > 0)
+      .map(c => ({ cat: c, limit: limits[c.key], spent: spent[c.key] || 0 }));
 
     if (!rows.length) {
       box.appendChild(planEl("div", t("bpEmpty"), "plan-card plan-small"));
@@ -2227,8 +2259,14 @@ function openBudgetPage() {
       });
     }
 
+    const editGoals = planEl("button", t("bpEdit"), "plan-add");
+    editGoals.type = "button";
+    editGoals.addEventListener("click", () => { overlay.remove(); openPlanPage(); });
+    box.appendChild(editGoals);
+
     /* gastos de categorias sem limite */
-    const free = CATEGORIES.filter(c => !(priv.budgets[c.key] > 0) && (spent[c.key] || 0) > 0);
+    const free = CATEGORIES.filter(c => !(limits[c.key] > 0) && (spent[c.key] || 0) > 0);
+
     box.appendChild(planEl("h3", t("bpNoLimit")));
     if (!free.length) box.appendChild(planEl("div", t("bpNoLimitNone"), "plan-small"));
     else {

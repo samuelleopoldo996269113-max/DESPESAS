@@ -867,7 +867,7 @@ const MAX_VAULTS = 20;
 const RELOCK_MS = 60000;
 
 /* Dados novos (saldo inicial, orçamentos e cofres). As despesas continuam em "minhasDespesas". */
-const priv = { initialBalance: 0, budgets: {}, vaults: [], merges: [], plan: { income: 0, fixed: [], goals: [] } };
+const priv = { initialBalance: 0, budgets: {}, vaults: [], merges: [], plan: { income: 0, fixed: [], goals: [], autoOff: [] } };
 
 Object.assign(I18N.pt, {
   searchPh: "Buscar pelo nome...", filters: "Filtros", filterAllCats: "Todas as categorias",
@@ -1017,7 +1017,7 @@ function normalizeText(text) {
 }
 
 function sanitizePriv(raw) {
-  const out = { initialBalance: 0, budgets: {}, vaults: [], merges: [], plan: { income: 0, fixed: [], goals: [] } };
+  const out = { initialBalance: 0, budgets: {}, vaults: [], merges: [], plan: { income: 0, fixed: [], goals: [], autoOff: [] } };
   if (!raw || typeof raw !== "object") return out;
 
   /* Planejamento mensal: renda, gastos fixos essenciais e metas de gasto */
@@ -1030,6 +1030,7 @@ function sanitizePriv(raw) {
       .map(x => ({ id: typeof x.id === "string" && x.id ? x.id : crypto.randomUUID(), name: x.name.trim().slice(0, 40), amount: Number(x.amount), ...(withCat ? { cat: typeof x.cat === "string" ? x.cat : "" } : {}) }));
     out.plan.fixed = clean(raw.plan.fixed, false);
     out.plan.goals = clean(raw.plan.goals, true);
+    out.plan.autoOff = (Array.isArray(raw.plan.autoOff) ? raw.plan.autoOff : []).filter(x => typeof x === "string" && x).slice(0, 200);
   }
 
   const start = Number(raw.initialBalance);
@@ -1255,11 +1256,35 @@ function spentByCategory(date) {
   return totals;
 }
 
+/* Os limites por categoria agora são as metas do Planejamento mensal (as que têm categoria). */
+function budgetLimits() {
+  const limits = {};
+  (priv.plan.goals || []).forEach(g => {
+    if (g.cat && CATEGORY_BY_KEY[g.cat] && g.amount > 0) limits[g.cat] = (limits[g.cat] || 0) + g.amount;
+  });
+  return limits;
+}
+
+/* Orçamentos antigos viram metas do planejamento (uma vez só). */
+function migrateBudgets() {
+  const keys = Object.keys(priv.budgets || {});
+  if (!keys.length) return;
+  keys.forEach(k => {
+    const value = Number(priv.budgets[k]);
+    if (!(value > 0) || priv.plan.goals.some(g => g.cat === k) || priv.plan.goals.length >= 40) return;
+    const cat = CATEGORY_BY_KEY[k];
+    priv.plan.goals.push({ id: crypto.randomUUID(), name: cat ? categoryName(cat) : k, cat: k, amount: value });
+  });
+  priv.budgets = {};
+  saveData();
+}
+
 function budgetRows() {
   const spent = spentByCategory(currentDate);
+  const limits = budgetLimits();
   return CATEGORIES
-    .filter(c => priv.budgets[c.key] > 0)
-    .map(c => ({ cat: c, limit: priv.budgets[c.key], spent: spent[c.key] || 0 }));
+    .filter(c => limits[c.key] > 0)
+    .map(c => ({ cat: c, limit: limits[c.key], spent: spent[c.key] || 0 }));
 }
 
 function updateBudgetAlert() {
@@ -1434,7 +1459,9 @@ function deleteCategory(key, onDone, onCancel) {
     } else if (!settings.removedCats.includes(key)) {
       settings.removedCats.push(key);
     }
-    if (priv.budgets[key]) { delete priv.budgets[key]; saveData(); }
+    if (priv.budgets[key]) delete priv.budgets[key];
+    priv.plan.goals = priv.plan.goals.filter(g => g.cat !== key);
+    saveData();
     saveSettings();
     rebuildCategories();
     applyChartLabels();
@@ -1446,7 +1473,8 @@ function deleteCategory(key, onDone, onCancel) {
   addModalButton(menu, t("delNo"), () => { overlay.remove(); if (onCancel) onCancel(); }, "cancel-action");
 }
 
-document.getElementById("budgetButton").addEventListener("click", openBudgetModal);
+/* O botão antigo de orçamento sumiu das Configurações: os limites agora ficam no Planejamento mensal. */
+["lblBudget", "budgetButton"].forEach(id => { const el = document.getElementById(id); if (el) el.style.setProperty("display", "none", "important"); });
 
 document.getElementById("initialBalanceInput").addEventListener("change", event => {
   priv.initialBalance = parseMoneyText(event.target.value);

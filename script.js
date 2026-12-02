@@ -389,6 +389,7 @@ function getMonthTransactions(forDate = currentDate) {
 
 function render() {
   runSchedules();
+  migrateBudgets();
   const list = document.getElementById("transactions");
   const monthLabel = document.getElementById("monthLabel");
 
