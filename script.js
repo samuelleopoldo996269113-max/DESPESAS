@@ -488,6 +488,45 @@ function leftOf(tx) {
   return Math.round((tx.amount - partialOf(tx)) * 100) / 100;
 }
 
+function isFutureMonthView() {
+  return monthKey(currentDate) > monthKey(new Date());
+}
+
+/* Saldo previsto no fim do mês anterior ao que está na tela: tudo que vence até lá conta como feito. */
+function projectedWallet() {
+  const firstOfView = new Date(currentDate.getFullYear(), currentDate.getMonth(), 1, 12);
+  const cutoff = dateString(new Date(firstOfView.getTime() - 86400000));
+  let income = 0, paid = 0;
+
+  transactions.forEach(tx => {
+    if (tx.repeat === "monthly") {
+      const start = new Date(tx.date + "T12:00:00");
+      const end = new Date(cutoff + "T12:00:00");
+      let occurrence = new Date(start);
+      let index = 0;
+      while (occurrence <= end) {
+        const key = (tx.type === "card" && cardOf(tx).day > 0)
+          ? monthKey(addMonths(occurrence, cardOffsetFor(cardOf(tx))))
+          : monthKey(occurrence);
+        if (tx.type === "income") {
+          if (!(tx.notReceivedMonths || []).includes(key)) income += amountForMonth(tx, key);
+        } else {
+          paid += amountForMonth(tx, key);
+        }
+        index++;
+        occurrence = addMonths(start, index);
+      }
+    } else if (tx.date <= cutoff) {
+      if (tx.type === "income") { if (!tx.notReceived) income += tx.amount; }
+      else paid += tx.amount;
+    }
+  });
+
+  const initial = Number(priv.initialBalance) || 0;
+  const vaults = vaultsTotal();
+  return { initial, income, paid, vaults, total: initial + income - paid - vaults };
+}
+
 function updateSummary(items) {
   const expenses = items.filter(tx => tx.type === "expense");
 
@@ -530,6 +569,11 @@ function updateSummary(items) {
   });
 
   wallet -= vaultsTotal();
+
+  /* Mês futuro: a Carteira mostra o que deve sobrar até o fim do mês anterior (sem contar o que entra neste mês). */
+  const future = isFutureMonthView();
+  if (future) wallet = projectedWallet().total;
+  setText("lblWallet", future ? t("walletProj") : t("wallet"));
 
   const cardTotal = items.filter(tx => tx.type === "card" && !tx.paid).reduce((sum, tx) => sum + leftOf(tx), 0);
   document.getElementById("cardTotal").textContent = money(cardTotal);

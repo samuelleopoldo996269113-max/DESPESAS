@@ -1254,6 +1254,9 @@ function renderPlanPage(box, overlay) {
 document.getElementById("planButton").addEventListener("click", openPlanPage);
 function applyPlanLabels() { setText("planButtonText", t("planBtn")); }
 
+Object.assign(I18N.pt, { walletProj: "Carteira prevista", wbProjHelp: "Previsão: o que deve sobrar até o fim do mês anterior, contando tudo que vence até lá como recebido e pago. O que entra neste mês ainda não conta." });
+Object.assign(I18N.en, { walletProj: "Projected wallet", wbProjHelp: "Forecast: what should be left by the end of the previous month, counting everything due until then as received and paid. This month's income is not counted yet." });
+Object.assign(I18N.es, { walletProj: "Cartera prevista", wbProjHelp: "Previsión: lo que debería sobrar hasta el fin del mes anterior, contando todo lo vencido hasta entonces como recibido y pagado. Lo de este mes aún no cuenta." });
 Object.assign(I18N.pt, { mergeJoinAsk: "Juntar", mergeJoinText: "Juntar também nos meses seguintes?", mergeFwdYes: "Sim, todos os meses", mergeFwdNo: "Não, só este mês", mergeSplitAsk: "Separar", mergeSplitText: "Separar também nos meses seguintes?" });
 Object.assign(I18N.en, { mergeJoinAsk: "Group", mergeJoinText: "Also group in the following months?", mergeFwdYes: "Yes, every month", mergeFwdNo: "No, this month only", mergeSplitAsk: "Split", mergeSplitText: "Also split in the following months?" });
 Object.assign(I18N.es, { mergeJoinAsk: "Juntar", mergeJoinText: "¿Juntar también en los meses siguientes?", mergeFwdYes: "Sí, todos los meses", mergeFwdNo: "No, solo este mes", mergeSplitAsk: "Separar", mergeSplitText: "¿Separar también en los meses siguientes?" });
@@ -1359,8 +1362,9 @@ function walletBreakdown() {
 
 function openWalletModal() {
   if (document.querySelector(".action-overlay:not(#settingsOverlay)")) return;
-  const data = walletBreakdown();
-  const { overlay, menu } = showModal(t("wbTitle"), t("wbHelp"));
+  const future = isFutureMonthView();
+  const data = future ? { ...projectedWallet(), months: [] } : walletBreakdown();
+  const { overlay, menu } = showModal(t("wbTitle"), future ? t("wbProjHelp") : t("wbHelp"));
   menu.style.maxHeight = "88vh";
   menu.style.overflowY = "auto";
 
@@ -1386,7 +1390,7 @@ function openWalletModal() {
   head.style.marginTop = "16px";
   menu.appendChild(head);
 
-  if (!data.months.length) {
+  if (!data.months.length && !future) {
     const none = document.createElement("p");
     none.textContent = t("wbNone");
     menu.appendChild(none);
