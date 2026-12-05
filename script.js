@@ -1059,17 +1059,17 @@ function seriesOf(original) {
 Object.assign(I18N.pt, {
   delSeriesText: "Esta despesa é parcelada. O que você quer excluir?",
   delOne: "Excluir só esta parcela", delAll: "Excluir todas as parcelas ({n})",
-  seriesNote: "Parcelada: nome, valor e categoria mudam em todas as parcelas. Parcelas já pagas mantêm o valor."
+  seriesNote: "Parcelada: nome e categoria mudam em todas as parcelas. Se mudar o valor, o app pergunta onde aplicar."
 });
 Object.assign(I18N.en, {
   delSeriesText: "This expense is in installments. What do you want to delete?",
   delOne: "Delete only this installment", delAll: "Delete all installments ({n})",
-  seriesNote: "Installments: name, amount and category change in all installments. Paid installments keep their amount."
+  seriesNote: "Installments: name and category change in all installments. If you change the amount, the app asks where to apply it."
 });
 Object.assign(I18N.es, {
   delSeriesText: "Este gasto está en cuotas. ¿Qué quieres eliminar?",
   delOne: "Eliminar solo esta cuota", delAll: "Eliminar todas las cuotas ({n})",
-  seriesNote: "En cuotas: nombre, valor y categoría cambian en todas las cuotas. Las cuotas pagadas mantienen su valor."
+  seriesNote: "En cuotas: nombre y categoría cambian en todas las cuotas. Si cambias el valor, la app pregunta dónde aplicarlo."
 });
 
 function confirmDelete(tx) {
@@ -1204,10 +1204,16 @@ function editTransaction(tx) {
           const parts = installmentParts(item);
           item.description = parts ? `${newText} (${parts.index}/${parts.total})` : newText;
         }
-        /* O valor muda em todas as parcelas que ainda não foram pagas (e sempre na que você editou). */
-        if (amountChanged && (isThis || !item.paid)) item.amount = newAmount;
         if (categoryChanged) item.category = newCategory;
       });
+      /* O valor: pergunta onde aplicar (só esta, esta e as próximas, ou todas as que faltam pagar). */
+      if (amountChanged) {
+        overlay.remove();
+        saveData();
+        render();
+        askSeriesScope(group, original, newAmount);
+        return;
+      }
     }
 
     overlay.remove();
@@ -1215,6 +1221,21 @@ function editTransaction(tx) {
     render();
   });
 
+  addModalButton(menu, t("cancel"), () => overlay.remove(), "cancel-action");
+}
+
+function askSeriesScope(group, original, newAmount) {
+  if (document.querySelector(".action-overlay:not(#settingsOverlay)")) return;
+  const { overlay, menu } = showModal(t("serScopeTitle"), t("serScopeText"));
+  const apply = pick => {
+    group.forEach(item => { if (item === original || pick(item)) item.amount = newAmount; });
+    overlay.remove();
+    saveData();
+    render();
+  };
+  addModalButton(menu, t("serScopeNext"), () => apply(item => !item.paid && item.date >= original.date));
+  addModalButton(menu, t("serScopeAll"), () => apply(item => !item.paid));
+  addModalButton(menu, t("serScopeOne"), () => apply(() => false));
   addModalButton(menu, t("cancel"), () => overlay.remove(), "cancel-action");
 }
 

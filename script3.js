@@ -1282,6 +1282,9 @@ function renderPlanPage(box, overlay) {
 document.getElementById("planButton").addEventListener("click", openPlanPage);
 function applyPlanLabels() { setText("planButtonText", t("planBtn")); }
 
+Object.assign(I18N.pt, { serScopeTitle: "Alterar o valor", serScopeText: "Esta compra é parcelada. Onde aplicar o novo valor? (parcelas já pagas não mudam)", serScopeNext: "Esta e as próximas parcelas", serScopeAll: "Todas as que faltam pagar", serScopeOne: "Só esta parcela" });
+Object.assign(I18N.en, { serScopeTitle: "Change the amount", serScopeText: "This purchase is in installments. Where should the new amount apply? (paid installments do not change)", serScopeNext: "This and the next installments", serScopeAll: "All unpaid installments", serScopeOne: "Only this installment" });
+Object.assign(I18N.es, { serScopeTitle: "Cambiar el valor", serScopeText: "Esta compra es en cuotas. ¿Dónde aplicar el nuevo valor? (las cuotas pagadas no cambian)", serScopeNext: "Esta y las próximas cuotas", serScopeAll: "Todas las que faltan pagar", serScopeOne: "Solo esta cuota" });
 Object.assign(I18N.pt, { planAutoTitle: "Das suas despesas mensais (entram sozinhas):", planAutoOff: "fora da conta", planAutoHelp: "Toque em uma para tirar ou voltar para a conta. Os limites por categoria agora são as metas abaixo.", bpEdit: "✏️ Definir limites (metas do planejamento)" });
 Object.assign(I18N.en, { planAutoTitle: "From your monthly bills (added automatically):", planAutoOff: "not counted", planAutoHelp: "Tap one to remove it from or add it back to the total. Category limits are now the goals below.", bpEdit: "✏️ Set limits (plan goals)" });
 Object.assign(I18N.es, { planAutoTitle: "De tus gastos mensuales (entran solos):", planAutoOff: "fuera de la cuenta", planAutoHelp: "Toca uno para quitarlo o volver a ponerlo. Los límites por categoría ahora son las metas de abajo.", bpEdit: "✏️ Definir límites (metas del plan)" });
