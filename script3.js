@@ -2857,15 +2857,39 @@ const RANCHO_BASE = [
 ];
 
 function ranchoGenerate(budget, people) {
+  const gone = new Set((aux.rancho.removed || []).map(x => x.toLowerCase()));
   const p = Math.max(1, Math.min(10, Number(people) || 1));
   let list = RANCHO_BASE.map(([name, qty, price, prio, scale], i) => ({
     id: "r" + i + "-" + Date.now().toString(36), name, qty: scale && p > 1 ? qty.replace(/^\d+([.,]\d+)?/, n => String(Math.round(parseFloat(n.replace(",", ".")) * p * 10) / 10).replace(".", ",")) : qty,
     price: Math.round(price * (scale ? p : 1) * 100) / 100, prio, done: false, cut: false
   }));
+  list = list.filter(it => !gone.has(it.name.toLowerCase()));
   list.sort((a, b) => a.prio - b.prio);
-  let sum = 0;
-  list.forEach(it => { if (sum + it.price <= budget) sum += it.price; else it.cut = true; });
+  ranchoFit(list, budget);
   return list;
+}
+
+/* Reencaixa no valor: o que couber fica na lista, o resto vai para "não coube" (por prioridade). */
+function ranchoFit(list, budget) {
+  let sum = 0;
+  [...list].sort((a, b) => a.prio - b.prio).forEach(it => {
+    if (!(budget > 0) || sum + (Number(it.price) || 0) <= budget) { sum += Number(it.price) || 0; it.cut = false; } else it.cut = true;
+  });
+}
+
+function ranchoRemove(it, box, overlay) {
+  const r = aux.rancho, idx = r.items.indexOf(it);
+  if (idx < 0) return;
+  r.items.splice(idx, 1);
+  r.removed = [...new Set([...(r.removed || []), it.name])].slice(-100);
+  ranchoFit(r.items, r.budget);
+  auxSave(); renderRancho(box, overlay);
+  showUndoToast(it.name + " removido", () => {
+    r.items.splice(Math.min(idx, r.items.length), 0, it);
+    r.removed = (r.removed || []).filter(n => n !== it.name);
+    ranchoFit(r.items, r.budget);
+    auxSave(); renderRancho(box, overlay);
+  });
 }
 const ranchoTotal = () => aux.rancho.items.filter(i => !i.cut).reduce((s, i) => s + (Number(i.price) || 0), 0);
 
@@ -2889,7 +2913,7 @@ function renderRancho(box, overlay) {
   close.addEventListener("click", () => overlay.remove());
   head.append(planEl("h2", "🛒 Rancho"), close);
   box.appendChild(head);
-  box.appendChild(planEl("p", "Lista básica e barata para o mês, que cabe no valor que você define. Os preços são estimativas: toque no item para ajustar. No mercado, marque o que já pegou."));
+  box.appendChild(planEl("p", "Lista básica e barata para o mês, que cabe no valor que você define. Toque no preço para ajustar e no ✕ para tirar o que você não compra. No mercado, marque o que já pegou."));
 
   const card = planEl("div", null, "plan-card");
   card.appendChild(planEl("div", "Quanto você quer gastar no mês com o rancho?", "plan-small"));
@@ -2931,7 +2955,10 @@ function renderRancho(box, overlay) {
       pr.style.cssText = "width:auto;margin:0;padding:6px 10px";
       pr.addEventListener("click", () => ranchoItemModal(it, box, overlay));
       d.style.cssText = "display:flex;align-items:center;";
-      d.append(cb, nm, pr);
+      const del = planEl("button", "✕"); del.type = "button"; del.setAttribute("aria-label", "Tirar da lista");
+      del.style.cssText = "width:auto;margin:0 0 0 6px;padding:6px 10px;background:transparent;color:inherit;border:1px solid rgba(120,130,150,.5)";
+      del.addEventListener("click", () => ranchoRemove(it, box, overlay));
+      d.append(cb, nm, pr, del);
       return d;
     };
     const inList = r.items.filter(i => !i.cut), cut = r.items.filter(i => i.cut);
@@ -2962,13 +2989,11 @@ function ranchoItemModal(item, box, overlay) {
     const name = n.value.trim(), price = parseMoneyText(p.value);
     if (!name) return err("Digite o nome.");
     if (!(price >= 0)) return err("Preço inválido.");
-    if (item) { item.name = name; item.qty = q.value.trim(); item.price = price; }
+    if (item) { item.name = name; item.qty = q.value.trim(); item.price = price; ranchoFit(aux.rancho.items, aux.rancho.budget); }
     else aux.rancho.items.push({ id: "r" + Date.now().toString(36), name, qty: q.value.trim(), price, prio: 2, done: false, cut: false });
     auxSave(); ov.remove(); renderRancho(box, overlay);
   });
-  if (item) addModalButton(menu, "Apagar item", () => {
-    aux.rancho.items = aux.rancho.items.filter(i => i !== item); auxSave(); ov.remove(); renderRancho(box, overlay);
-  }, "danger");
+  if (item) addModalButton(menu, "Apagar item", () => { ov.remove(); ranchoRemove(item, box, overlay); }, "danger");
   addModalButton(menu, t("cancel") || "Cancelar", () => ov.remove(), "cancel");
 }
 
