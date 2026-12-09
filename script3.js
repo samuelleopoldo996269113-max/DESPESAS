@@ -968,7 +968,8 @@ function dateDeletePlan(mode, day) {
     if (mode === "after") { doomed.push(tx); return; }
     keptRecurring++;
   });
-  return { doomed, shifts, keptRecurring };
+  const vaultMoves = priv.vaults.reduce((sum, v) => sum + v.moves.filter(m => inRange(m.date)).length, 0);
+  return { doomed, shifts, keptRecurring, vaultMoves, inRange };
 }
 
 function openDateDeleteModal() {
@@ -985,36 +986,65 @@ function openDateDeleteModal() {
   });
   menu.append(modeLabel, mode);
   const dateInput = makeField(menu, t("ddDate"), "date", dateString(new Date()), "");
+  const walletLabel = document.createElement("label");
+  walletLabel.textContent = t("ddWallet");
+  const walletMode = document.createElement("select");
+  [["keep", t("ddWalletKeep")], ["recalc", t("ddWalletRecalc")]].forEach(([value, text]) => {
+    const opt = document.createElement("option");
+    opt.value = value; opt.textContent = text;
+    walletMode.appendChild(opt);
+  });
+  menu.append(walletLabel, walletMode);
   const showError = modalMessage(menu);
 
   addModalButton(menu, t("ddContinue"), () => {
     if (!dateInput.value) { showError(t("ddNoDate")); return; }
     const plan = dateDeletePlan(mode.value, dateInput.value);
-    if (!plan.doomed.length && !plan.shifts.length) { showError(plan.keptRecurring ? t("ddOnlyRecurring") : t("ddNothing")); return; }
+    if (!plan.doomed.length && !plan.shifts.length && !plan.vaultMoves) { showError(plan.keptRecurring ? t("ddOnlyRecurring") : t("ddNothing")); return; }
     overlay.remove();
-    confirmDateDelete(plan, mode.value, dateInput.value);
+    confirmDateDelete(plan, mode.value, dateInput.value, walletMode.value === "keep");
   });
   addModalButton(menu, t("cancel"), () => overlay.remove(), "cancel-action");
 }
 
-function confirmDateDelete(plan, mode, day) {
+function confirmDateDelete(plan, mode, day, keepWallet) {
   const modeText = { before: t("ddBefore"), day: t("ddDay"), after: t("ddAfter") }[mode];
   let text = t("ddConfirmText").replace("{n}", plan.doomed.length).replace("{m}", modeText.toLowerCase()).replace("{d}", formatDate(day));
+  if (plan.vaultMoves) text += "\n\n" + t("ddVault").replace("{v}", plan.vaultMoves);
+  text += "\n\n" + t(keepWallet ? "ddWalletKeepNote" : "ddWalletRecalcNote");
   if (plan.shifts.length) text += "\n\n" + t("ddShifted").replace("{s}", plan.shifts.length);
   if (plan.keptRecurring) text += "\n\n" + t("ddKept").replace("{k}", plan.keptRecurring);
   const { overlay, menu } = showModal(t("ddConfirmTitle"), text);
   addModalButton(menu, t("ddYes"), async () => {
     overlay.remove();
     try { await makeSnapshot(); } catch (e) {}
-    const before = JSON.stringify(transactions);
+    const before = JSON.stringify({ transactions, priv });
+    const walletBefore = keepWallet ? walletBreakdown().total : 0;
     const ids = new Set(plan.doomed.map(tx => tx.id));
     for (let i = transactions.length - 1; i >= 0; i--) if (ids.has(transactions[i].id)) transactions.splice(i, 1);
     plan.shifts.forEach(s => { s.tx.date = s.newDate; });
+    /* Cofres: o histórico no período some, mas o valor guardado continua o mesmo (vira um único "saldo anterior" fora do período). */
+    const keepDate = mode === "before" ? dateString(new Date(new Date(day + "T12:00:00").getTime() + 86400000)) : dateString(new Date(new Date(day + "T12:00:00").getTime() - 86400000));
+    priv.vaults.forEach(v => {
+      const old = v.moves.filter(m => plan.inRange(m.date));
+      if (!old.length) return;
+      const sum = old.reduce((s, m) => s + Number(m.amount), 0);
+      v.moves = v.moves.filter(m => !plan.inRange(m.date));
+      if (Math.abs(sum) > 0.004) v.moves.push({ id: crypto.randomUUID(), date: keepDate, amount: Math.round(sum * 100) / 100 });
+    });
+    /* Grupos de juntar que perderam lançamentos */
+    const alive = new Set(transactions.map(tx => tx.id));
+    priv.merges = (priv.merges || []).map(m => ({ ...m, ids: m.ids.filter(id => alive.has(id)) })).filter(m => m.ids.length >= 2);
+    if (keepWallet) priv.initialBalance = Math.round(((Number(priv.initialBalance) || 0) + walletBefore - walletBreakdown().total) * 100) / 100;
     saveData();
     render();
     showUndoToast(t("ddDone").replace("{n}", plan.doomed.length + plan.shifts.length), () => {
+      const old = JSON.parse(before);
       transactions.length = 0;
-      JSON.parse(before).forEach(item => transactions.push(item));
+      old.transactions.forEach(item => transactions.push(item));
+      priv.initialBalance = old.priv.initialBalance;
+      priv.vaults = old.priv.vaults;
+      priv.merges = old.priv.merges;
       saveData();
       render();
     });
@@ -1595,6 +1625,9 @@ Object.assign(I18N.pt, {
   ddConfirmTitle: "Apagar lançamentos?", ddConfirmText: "Vão ser apagados {n} lançamento(s): {m} ({d}). Uma cópia interna é criada antes e dá para desfazer logo depois.",
   ddKept: "{k} conta(s) mensal(is) que começaram antes foram mantidas, porque continuam valendo depois. Para apagar uma delas, use a própria conta.",
   ddShifted: "{s} conta(s) mensal(is)/anual(is) tiveram o passado apagado: elas continuam a partir do próximo vencimento depois dessa data.", ddOnlyRecurring: "Só existem contas que se repetem nesse período, e elas continuam valendo depois. Para apagar uma, use a própria conta.",
+  ddWallet: "Carteira", ddWalletKeep: "Manter o valor atual (recomendado)", ddWalletRecalc: "Recalcular sem esses lançamentos",
+  ddWalletKeepNote: "A Carteira continua com o mesmo valor de agora: o saldo inicial é ajustado para compensar.", ddWalletRecalcNote: "A Carteira vai ser recalculada sem esses lançamentos e pode mudar.",
+  ddVault: "Também some o histórico de {v} movimento(s) dos cofres. O valor guardado em cada cofre continua o mesmo.",
   ddYes: "Sim, apagar", ddDone: "{n} lançamento(s) apagado(s)."
 });
 Object.assign(I18N.en, {
@@ -1604,6 +1637,9 @@ Object.assign(I18N.en, {
   ddConfirmTitle: "Delete entries?", ddConfirmText: "{n} entry(ies) will be deleted: {m} ({d}). An internal copy is created first and you can undo right after.",
   ddKept: "{k} monthly bill(s) that started earlier were kept, because they keep applying afterwards. To delete one, use the bill itself.",
   ddShifted: "{s} recurring bill(s) had their past erased: they continue from the next due date after that day.", ddOnlyRecurring: "Only recurring bills exist in that period, and they keep applying afterwards. To delete one, use the bill itself.",
+  ddWallet: "Wallet", ddWalletKeep: "Keep the current value (recommended)", ddWalletRecalc: "Recalculate without these entries",
+  ddWalletKeepNote: "The wallet keeps the same value as now: the starting balance is adjusted to compensate.", ddWalletRecalcNote: "The wallet will be recalculated without these entries and may change.",
+  ddVault: "The history of {v} vault movement(s) is also erased. The amount saved in each vault stays the same.",
   ddYes: "Yes, delete", ddDone: "{n} entry(ies) deleted."
 });
 Object.assign(I18N.es, {
@@ -1613,6 +1649,9 @@ Object.assign(I18N.es, {
   ddConfirmTitle: "¿Borrar registros?", ddConfirmText: "Se borrarán {n} registro(s): {m} ({d}). Se crea una copia interna antes y puedes deshacer enseguida.",
   ddKept: "{k} cuenta(s) mensual(es) que empezaron antes se mantuvieron, porque siguen valiendo después. Para borrar una, usa la propia cuenta.",
   ddShifted: "{s} cuenta(s) recurrente(s) perdieron su pasado: continúan desde el próximo vencimiento después de ese día.", ddOnlyRecurring: "Solo hay cuentas recurrentes en ese período y siguen valiendo después. Para borrar una, usa la propia cuenta.",
+  ddWallet: "Cartera", ddWalletKeep: "Mantener el valor actual (recomendado)", ddWalletRecalc: "Recalcular sin esos registros",
+  ddWalletKeepNote: "La cartera mantiene el mismo valor de ahora: el saldo inicial se ajusta para compensar.", ddWalletRecalcNote: "La cartera se recalculará sin esos registros y puede cambiar.",
+  ddVault: "También se borra el historial de {v} movimiento(s) de las huchas. El valor guardado en cada hucha sigue igual.",
   ddYes: "Sí, borrar", ddDone: "{n} registro(s) borrado(s)."
 });
 Object.assign(I18N.pt, {
