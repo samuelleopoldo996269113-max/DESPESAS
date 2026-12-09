@@ -2758,6 +2758,8 @@ INFO_PT.steps = ["Três telas", "Deslize para o lado (ou toque nas bolinhas) par
       if (pass !== 1) irPasso(1);
     }
     document.body.classList.toggle("steps-off", !on);
+    const vb = document.getElementById("vaultsBody"), vt = document.getElementById("vaultsToggle");
+    if (vb && vt) { vt.style.display = on ? "none" : ""; vb.hidden = !on; const ar = document.getElementById("vaultsArrow"); if (ar) ar.textContent = on ? "▴" : "▾"; }
     p2.querySelector(".step-title").textContent = t("step2Title");
     p3.querySelector(".step-title").textContent = t("step3Title");
     layout();
@@ -2801,9 +2803,19 @@ INFO_PT.steps = ["Três telas", "Deslize para o lado (ou toque nas bolinhas) par
     const dx = e.clientX - sx, dy = e.clientY - sy;
     if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.2) {
       tracking = false;
-      irPasso(pass + (dx < 0 ? 1 : -1));
+      go(dx < 0 ? 1 : -1);
     } else if (Math.abs(dy) > 40 && Math.abs(dy) > Math.abs(dx) * 1.2) tracking = false;
   }, { passive: true });
+  // reserva: eventos de toque (caso o aparelho não entregue o movimento pelos eventos de ponteiro)
+  let tx0 = 0, ty0 = 0, tTrack = false, lastGo = 0;
+  const go = d => { if (Date.now() - lastGo < 350) return; lastGo = Date.now(); irPasso(pass + d); };
+  document.addEventListener("touchstart", e => { tTrack = e.touches.length === 1 && !blocked(e.target); if (tTrack) { tx0 = e.touches[0].clientX; ty0 = e.touches[0].clientY; } }, { passive: true });
+  document.addEventListener("touchmove", e => {
+    if (!tTrack) return;
+    const dx = e.touches[0].clientX - tx0, dy = e.touches[0].clientY - ty0;
+    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.2) { tTrack = false; go(dx < 0 ? 1 : -1); }
+  }, { passive: true });
+  document.addEventListener("touchend", () => { tTrack = false; }, { passive: true });
   ["pointerup", "pointercancel"].forEach(ev => document.addEventListener(ev, () => { tracking = false; }, { passive: true }));
 
   const oldApply = applyView;
