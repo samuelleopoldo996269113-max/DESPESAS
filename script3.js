@@ -3018,7 +3018,7 @@ function openAuxWizard() {
   function s2() {
     reset("Quantas pessoas moram na casa?", "Contando com você. Isso ajusta o tamanho do rancho.");
     const f = makeField(menu, "Pessoas", "number", String(draft.people), ""); f.min = 1; f.max = 10;
-    addModalButton(menu, "Continuar", () => { draft.people = Math.max(1, Math.min(10, parseInt(f.value, 10) || 1)); s3(); });
+    addModalButton(menu, "Continuar", () => { draft.people = Math.max(1, Math.min(10, parseInt(f.value, 10) || 1)); draft.edit ? s7() : s3(); });
     addModalButton(menu, "◀ Voltar", s1, "cancel");
   }
   function s3() {
@@ -3031,7 +3031,7 @@ function openAuxWizard() {
       const a = parseMoneyText(mine.value) || 0, b = other ? (parseMoneyText(other.value) || 0) : 0;
       if (a > 0) draft.income.push({ name: "Meu salário", amount: a });
       if (b > 0) draft.income.push({ name: "Salário do(a) parceiro(a)", amount: b });
-      s4();
+      draft.edit ? s7() : s4();
     });
     addModalButton(menu, "◀ Voltar", s2, "cancel");
   }
@@ -3039,7 +3039,15 @@ function openAuxWizard() {
   function listStep(kind, title, sub, quick, next, prev) {
     reset(title, sub);
     const have = kindItems(kind);
-    if (have.length) menu.appendChild(planEl("p", have.map(i => i.name + " " + auxMoney(i.amount)).join(" · ")));
+    have.forEach(it => {
+      const row = planEl("div", null, "plan-row");
+      row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0";
+      const del = planEl("button", "✕"); del.type = "button"; del.setAttribute("aria-label", "Tirar");
+      del.style.cssText = "width:auto;margin:0;padding:4px 10px";
+      del.addEventListener("click", () => { draft.items.splice(draft.items.indexOf(it), 1); listStep(kind, title, sub, quick, next, prev); });
+      row.append(planEl("span", it.name + " · " + auxMoney(it.amount)), del);
+      menu.appendChild(row);
+    });
     const chips = planEl("div", null, "plan-chips");
     const n = makeField(menu, "Nome", "text", "", "");
     n.maxLength = 40;
@@ -3055,8 +3063,8 @@ function openAuxWizard() {
     addModalButton(menu, have.length ? "Pronto, continuar" : "Não tenho, continuar", next);
     addModalButton(menu, "◀ Voltar", prev, "cancel");
   }
-  function s4() { listStep("act", "Você tem atividades ou hobbies que custam?", "Academia, muay thai, faculdade, curso… Adicione um por vez.", ["Academia", "Muay thai", "Jiu-jitsu", "Futebol", "Faculdade", "Curso", "Inglês", "Streaming", "Jogos", "Cinema", "Saídas / bar", "Cabelo / barba", "Viagens", "Igreja / dízimo", "Pet"], s5, s3); }
-  function s5() { listStep("fix", "Quais são seus gastos fixos?", "Aluguel, moto/carro, internet, celular, luz, água… Adicione um por vez.", ["Aluguel", "Moto", "Carro", "Gasolina", "Seguro", "Internet", "Celular", "Luz", "Água", "Gás", "Plano de saúde", "Condomínio"], s6, s4); }
+  function s4() { listStep("act", "Você tem atividades ou hobbies que custam?", "Academia, muay thai, faculdade, curso… Adicione um por vez.", ["Academia", "Muay thai", "Jiu-jitsu", "Futebol", "Faculdade", "Curso", "Inglês", "Streaming", "Jogos", "Cinema", "Saídas / bar", "Cabelo / barba", "Viagens", "Igreja / dízimo", "Pet"], () => (draft.edit ? s7() : s5()), s3); }
+  function s5() { listStep("fix", "Quais são seus gastos fixos?", "Aluguel, moto/carro, internet, celular, luz, água… Adicione um por vez.", ["Aluguel", "Moto", "Carro", "Gasolina", "Seguro", "Internet", "Celular", "Luz", "Água", "Gás", "Plano de saúde", "Condomínio"], () => (draft.edit ? s7() : s6()), s4); }
   function s6() {
     reset("Quantas refeições você faz em casa por dia?", "Por pessoa. Com isso eu calculo uma média de quanto vai de comida no mercado por mês.");
     [[1, "1 (só janta)"], [2, "2 (almoço e janta)"], [3, "3 (café, almoço e janta)"], [4, "4 (com lanche da tarde)"]]
@@ -3105,7 +3113,22 @@ function openAuxWizard() {
     addModalButton(menu, "Só guardar as respostas", () => done(false));
     addModalButton(menu, "◀ Voltar", s6b, "cancel");
   }
-  s1();
+  function sh() {
+    const inc = draft.income.reduce((a, x) => a + x.amount, 0);
+    const act = kindItems("act").reduce((a, x) => a + x.amount, 0), fix = kindItems("fix").reduce((a, x) => a + x.amount, 0);
+    reset("🤝 Seu cadastro", "Você já respondeu. Quer corrigir alguma coisa? Escolha o que mudar; o resto fica como está.");
+    menu.appendChild(planEl("p", draft.people + " pessoa(s) · renda " + auxMoney(inc) + " · fixos " + auxMoney(fix) + " · atividades " + auxMoney(act) + " · rancho " + auxMoney(draft.budget)));
+    draft.edit = true;
+    addModalButton(menu, "📊 Ver resumo do mês", s7);
+    addModalButton(menu, "🏠 Moradia e pessoas", s1);
+    addModalButton(menu, "💵 Renda", s3);
+    addModalButton(menu, "🎯 Atividades e hobbies", s4);
+    addModalButton(menu, "🧾 Gastos fixos", s5);
+    addModalButton(menu, "🛒 Valor do rancho", s6);
+    addModalButton(menu, "🔁 Refazer tudo do zero", () => { draft.edit = false; draft.house = ""; draft.income = []; draft.items = []; draft.budget = 0; draft.budgetFrom = ""; s1(); }, "danger");
+    cancel();
+  }
+  if (aux.house) sh(); else s1();
 }
 
 (function setupAuxButtons() {
