@@ -67,7 +67,7 @@ Object.assign(I18N.es, {
 const VIEW_GROUPS = [
   ["viewMain", ["totalPay", "totalRemaining", "wallet", "cardTotal", "charts", "filters", "vaults", "scan"]],
   ["viewAlerts", ["alertOverdue", "alertSoon", "alertBudget", "alertBackup"]],
-  ["viewExtras", ["compare", "yearly", "notes", "sort", "swipe", "overdueHighlight", "merge", "plan", "sched", "contacts"]]
+  ["viewExtras", ["steps", "compare", "yearly", "notes", "sort", "overdueHighlight", "merge", "plan", "sched", "contacts"]]
 ];
 
 function applyView() {
@@ -582,7 +582,7 @@ const APP_VERSION = "1.0.0";
 const CONTACT_EMAIL = "desenvolvimentopadraooficial@gmail.com";
 
 /* Recursos que poderão ser pagos numa atualização futura. Hoje todos continuam liberados. */
-const EXTRA_FEATURES = ["charts", "compare", "yearly", "vaults", "filters", "notes", "sort", "swipe", "overdueHighlight"];
+const EXTRA_FEATURES = ["charts", "compare", "yearly", "vaults", "filters", "notes", "sort", "overdueHighlight"];
 
 Object.assign(I18N.pt, {
   overdueLabel: "Atrasada", v_overdueHighlight: "Destacar contas atrasadas",
@@ -2486,7 +2486,7 @@ function wrapWithInfo(id, key, grow) {
   let armedUntil = 0;     // tempo limite do "aperte de novo para sair"
 
   const dynamic = () => [...document.querySelectorAll(".action-overlay:not(#settingsOverlay)")];
-  const count = () => dynamic().length + (txOv && !txOv.hidden ? 1 : 0) + (setOv && !setOv.hidden ? 1 : 0);
+  const count = () => dynamic().length + (window.passoAtual && window.passoAtual() > 1 ? 1 : 0) + (txOv && !txOv.hidden ? 1 : 0) + (setOv && !setOv.hidden ? 1 : 0);
 
   function guard() { try { history.pushState({ passo: "inicio" }, ""); } catch {} }
 
@@ -2495,6 +2495,7 @@ function wrapWithInfo(id, key, grow) {
     if (dyn.length) { dyn[dyn.length - 1].remove(); return true; }
     if (txOv && !txOv.hidden) { txOv.hidden = true; return true; }
     if (setOv && !setOv.hidden) { const close = document.getElementById("closeSettings"); if (close) close.click(); else setOv.hidden = true; return true; }
+    if (window.passoAtual && window.passoAtual() > 1) { window.irPasso(1); return true; }
     return false;
   }
 
@@ -2540,6 +2541,7 @@ function wrapWithInfo(id, key, grow) {
   });
 
   new MutationObserver(reconcile).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+  window.__reconcileBack = reconcile;
   guard();
 })();
 
@@ -2715,3 +2717,90 @@ if (hasEnvelope()) {
   applyNewLabels();
   render();
 }
+
+
+/* ---------- 1° / 2° / 3° PASSO: três telas deslizantes ---------- */
+Object.assign(I18N.pt, { v_steps: "Três telas (1°, 2° e 3° Passo)", step2Title: "2° Passo · Organizar", step3Title: "3° Passo · Guardar" });
+Object.assign(I18N.en, { v_steps: "Three screens (Step 1, 2, 3)", step2Title: "Step 2 · Organize", step3Title: "Step 3 · Save" });
+Object.assign(I18N.es, { v_steps: "Tres pantallas (Paso 1, 2, 3)", step2Title: "Paso 2 · Organizar", step3Title: "Paso 3 · Guardar" });
+INFO_PT.steps = ["Três telas", "Deslize para o lado (ou toque nas bolinhas) para trocar: 1° Passo = suas contas, 2° Passo = organizar (planejamento e contatos), 3° Passo = guardar dinheiro (cofres). Desligando, tudo volta para a tela principal."];
+
+(function setupSteps() {
+  let pass = 1;
+  const mk = (id, title) => {
+    const p = document.createElement("div");
+    p.className = "step-page"; p.id = id;
+    const h = document.createElement("h2"); h.className = "step-title"; h.dataset.t = title; p.appendChild(h);
+    const b = document.createElement("div"); b.className = "step-body"; p.appendChild(b);
+    document.body.appendChild(p);
+    return p;
+  };
+  const p2 = mk("step2", "step2Title"), p3 = mk("step3", "step3Title");
+  const dots = document.createElement("div");
+  dots.id = "stepDots";
+  [1, 2, 3].forEach(n => {
+    const d = document.createElement("button");
+    d.type = "button"; d.className = "step-dot"; d.setAttribute("aria-label", n + "° Passo");
+    d.addEventListener("click", () => irPasso(n));
+    dots.appendChild(d);
+  });
+  document.body.appendChild(dots);
+
+  const home = () => document.querySelector("main");
+  function place() {
+    const on = settings.view.steps !== false;
+    const b2 = p2.querySelector(".step-body"), b3 = p3.querySelector(".step-body");
+    const vaults = document.getElementById("vaults"), contacts = document.getElementById("contactsBox"), plan = document.getElementById("planBox");
+    if (on) {
+      b2.append(plan, contacts); b3.append(vaults);
+    } else {
+      [vaults, contacts, plan].forEach(el => home().parentNode.insertBefore(el, home()));
+      if (pass !== 1) irPasso(1);
+    }
+    document.body.classList.toggle("steps-off", !on);
+    p2.querySelector(".step-title").textContent = t("step2Title");
+    p3.querySelector(".step-title").textContent = t("step3Title");
+    layout();
+  }
+  function layout() {
+    document.body.classList.remove("pass-1", "pass-2", "pass-3");
+    document.body.classList.add("pass-" + pass);
+    [...dots.children].forEach((d, i) => d.classList.toggle("on", i === pass - 1));
+    const f = document.querySelector(".resumo");
+    const fh = f && pass === 1 && getComputedStyle(f).display !== "none" ? f.offsetHeight : 0;
+    dots.style.bottom = (fh + 8) + "px";
+  }
+  function irPasso(n) {
+    n = Math.max(1, Math.min(3, n));
+    if (settings.view.steps === false) n = 1;
+    if (n === pass) return;
+    pass = n;
+    layout();
+    if (window.__reconcileBack) window.__reconcileBack();
+  }
+  window.irPasso = irPasso;
+  window.passoAtual = () => pass;
+
+  // deslizar de lado
+  let sx = 0, sy = 0, tracking = false;
+  document.addEventListener("touchstart", e => {
+    tracking = false;
+    if (e.touches.length !== 1 || settings.view.steps === false) return;
+    if (document.querySelector(".action-overlay") || (document.getElementById("txOverlay") && !document.getElementById("txOverlay").hidden)) return;
+    const so = document.getElementById("settingsOverlay"); if (so && !so.hidden) return;
+    if (e.target.closest("input, textarea, select, canvas, .charts-body, [data-noswipe]")) return;
+    sx = e.touches[0].clientX; sy = e.touches[0].clientY; tracking = true;
+  }, { passive: true });
+  document.addEventListener("touchend", e => {
+    if (!tracking) return; tracking = false;
+    const c = e.changedTouches[0], dx = c.clientX - sx, dy = c.clientY - sy;
+    if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.6) irPasso(pass + (dx < 0 ? 1 : -1));
+  }, { passive: true });
+
+  const oldApply = applyView;
+  applyView = function () { oldApply(); place(); };
+  window.addEventListener("resize", layout);
+  const oldRender = render;
+  render = function () { const r = oldRender.apply(this, arguments); layout(); return r; };
+  place();
+})();
