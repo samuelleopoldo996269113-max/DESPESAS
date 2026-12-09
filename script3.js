@@ -569,6 +569,7 @@ function applyExtraLabels() {
   setText("lblWipe", t("wipeTitle"));
   setText("wipeHelp", t("wipeHelp"));
   setText("wipeButton", t("wipeBtn"));
+  setText("dateDeleteButton", t("ddBtn"));
   setText("lblAbout", t("aboutTitle"));
   setText("aboutVersion", t("aboutVersion").replace("{v}", APP_VERSION));
   setText("termsButton", t("termsBtn"));
@@ -939,6 +940,73 @@ function openWipeModal() {
 }
 
 document.getElementById("wipeButton").addEventListener("click", openWipeModal);
+
+/* ----- apagar lançamentos por data (um dia, tudo antes ou tudo depois) ----- */
+function dateDeletePlan(mode, day) {
+  const inRange = date => mode === "day" ? date === day : mode === "before" ? date <= day : date >= day;
+  const doomed = [];
+  let keptRecurring = 0;
+  transactions.forEach(tx => {
+    const recurring = tx.repeat === "monthly";
+    if (!inRange(tx.date)) return;
+    /* Contas que se repetem só somem se TODAS as ocorrências caírem no período (começam depois da data). */
+    if (recurring && mode !== "after") { keptRecurring++; return; }
+    doomed.push(tx);
+  });
+  return { doomed, keptRecurring };
+}
+
+function openDateDeleteModal() {
+  if (document.querySelector(".action-overlay:not(#settingsOverlay)")) return;
+  const { overlay, menu } = showModal(t("ddTitle"), t("ddText"));
+
+  const modeLabel = document.createElement("label");
+  modeLabel.textContent = t("ddMode");
+  const mode = document.createElement("select");
+  [["before", t("ddBefore")], ["day", t("ddDay")], ["after", t("ddAfter")]].forEach(([value, text]) => {
+    const opt = document.createElement("option");
+    opt.value = value; opt.textContent = text;
+    mode.appendChild(opt);
+  });
+  menu.append(modeLabel, mode);
+  const dateInput = makeField(menu, t("ddDate"), "date", dateString(new Date()), "");
+  const showError = modalMessage(menu);
+
+  addModalButton(menu, t("ddContinue"), () => {
+    if (!dateInput.value) { showError(t("ddNoDate")); return; }
+    const plan = dateDeletePlan(mode.value, dateInput.value);
+    if (!plan.doomed.length) { showError(t("ddNothing")); return; }
+    overlay.remove();
+    confirmDateDelete(plan, mode.value, dateInput.value);
+  });
+  addModalButton(menu, t("cancel"), () => overlay.remove(), "cancel-action");
+}
+
+function confirmDateDelete(plan, mode, day) {
+  const modeText = { before: t("ddBefore"), day: t("ddDay"), after: t("ddAfter") }[mode];
+  let text = t("ddConfirmText").replace("{n}", plan.doomed.length).replace("{m}", modeText.toLowerCase()).replace("{d}", formatDate(day));
+  if (plan.keptRecurring) text += "\n\n" + t("ddKept").replace("{k}", plan.keptRecurring);
+  const { overlay, menu } = showModal(t("ddConfirmTitle"), text);
+  addModalButton(menu, t("ddYes"), async () => {
+    overlay.remove();
+    try { await makeSnapshot(); } catch (e) {}
+    const before = JSON.stringify(transactions);
+    const ids = new Set(plan.doomed.map(tx => tx.id));
+    for (let i = transactions.length - 1; i >= 0; i--) if (ids.has(transactions[i].id)) transactions.splice(i, 1);
+    saveData();
+    render();
+    showUndoToast(t("ddDone").replace("{n}", plan.doomed.length), () => {
+      transactions.length = 0;
+      JSON.parse(before).forEach(item => transactions.push(item));
+      saveData();
+      render();
+    });
+  }, "delete-action");
+  addModalButton(menu, t("cancel"), () => overlay.remove(), "cancel-action");
+}
+
+document.getElementById("dateDeleteButton").addEventListener("click", openDateDeleteModal);
+
 
 Object.assign(I18N.pt, { snapDeleteTitle: "Excluir esta cópia?", snapDeleteText: "Tem certeza? Esta cópia interna será apagada e não dá para desfazer. Seus lançamentos atuais não são afetados.", snapDeleteYes: "Sim, excluir" });
 Object.assign(I18N.en, { snapDeleteTitle: "Delete this copy?", snapDeleteText: "Are you sure? This internal copy will be deleted and cannot be undone. Your current entries are not affected.", snapDeleteYes: "Yes, delete" });
@@ -1503,6 +1571,30 @@ document.getElementById("contactsButton").addEventListener("click", openContacts
 
 function applyPlanLabels() { setText("planButtonText", t("planBtn")); }
 
+Object.assign(I18N.pt, {
+  ddBtn: "🗓 Apagar por data", ddTitle: "Apagar por data", ddText: "Escolha um dia e o que apagar. Antes de apagar, o app mostra quantos lançamentos serão removidos e cria uma cópia interna.",
+  ddMode: "O que apagar", ddBefore: "Este dia e tudo antes", ddDay: "Só este dia", ddAfter: "Este dia e tudo depois", ddDate: "Dia", ddContinue: "Continuar",
+  ddNoDate: "Escolha o dia.", ddNothing: "Não há lançamentos para apagar nesse período.",
+  ddConfirmTitle: "Apagar lançamentos?", ddConfirmText: "Vão ser apagados {n} lançamento(s): {m} ({d}). Uma cópia interna é criada antes e dá para desfazer logo depois.",
+  ddKept: "{k} conta(s) mensal(is) que começaram antes foram mantidas, porque continuam valendo depois. Para apagar uma delas, use a própria conta.",
+  ddYes: "Sim, apagar", ddDone: "{n} lançamento(s) apagado(s)."
+});
+Object.assign(I18N.en, {
+  ddBtn: "🗓 Delete by date", ddTitle: "Delete by date", ddText: "Pick a day and what to delete. Before deleting, the app shows how many entries will be removed and creates an internal copy.",
+  ddMode: "What to delete", ddBefore: "This day and everything before", ddDay: "Only this day", ddAfter: "This day and everything after", ddDate: "Day", ddContinue: "Continue",
+  ddNoDate: "Pick the day.", ddNothing: "There are no entries to delete in that period.",
+  ddConfirmTitle: "Delete entries?", ddConfirmText: "{n} entry(ies) will be deleted: {m} ({d}). An internal copy is created first and you can undo right after.",
+  ddKept: "{k} monthly bill(s) that started earlier were kept, because they keep applying afterwards. To delete one, use the bill itself.",
+  ddYes: "Yes, delete", ddDone: "{n} entry(ies) deleted."
+});
+Object.assign(I18N.es, {
+  ddBtn: "🗓 Borrar por fecha", ddTitle: "Borrar por fecha", ddText: "Elige un día y qué borrar. Antes de borrar, la app muestra cuántos registros se eliminarán y crea una copia interna.",
+  ddMode: "Qué borrar", ddBefore: "Este día y todo lo anterior", ddDay: "Solo este día", ddAfter: "Este día y todo lo posterior", ddDate: "Día", ddContinue: "Continuar",
+  ddNoDate: "Elige el día.", ddNothing: "No hay registros para borrar en ese período.",
+  ddConfirmTitle: "¿Borrar registros?", ddConfirmText: "Se borrarán {n} registro(s): {m} ({d}). Se crea una copia interna antes y puedes deshacer enseguida.",
+  ddKept: "{k} cuenta(s) mensual(es) que empezaron antes se mantuvieron, porque siguen valiendo después. Para borrar una, usa la propia cuenta.",
+  ddYes: "Sí, borrar", ddDone: "{n} registro(s) borrado(s)."
+});
 Object.assign(I18N.pt, {
   v_contacts: "Contatos (pastas por pessoa)", contactsBtn: "👥 Contatos", contactsTitle: "Contatos", contactsHelp: "Toque em uma pessoa para ver só o que é dela.",
   contactsEmpty: "Nenhum contato ainda. Crie o primeiro, por exemplo o seu chefe.", contactAdd: "➕ Novo contato", contactNew: "Novo contato", contactName: "Nome",
@@ -2301,7 +2393,7 @@ function wrapWithInfo(id, key, grow) {
 
   makeGroup($("lblCustomCats"), range("customCatList", "addCatButton"), "customCats");
   makeGroup($("lblProtect"), range("protectInfo", "shortcutButton"), "protect");
-  makeGroup($("lblBackup"), range("exportButton", "backupInfo"), "backup");
+  makeGroup($("lblBackup"), range("exportButton", "dateDeleteButton"), "backup");
   makeGroup($("lblSnap"), range("snapHelp", "wipeButton"), "snap");
   makeGroup($("lblCardSet"), range("cardList", "cardSetInfo"), "cards");
   makeGroup($("lblAbout"), range("aboutVersion", "contactButton"), "about");
