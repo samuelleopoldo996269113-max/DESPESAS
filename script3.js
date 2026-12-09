@@ -2976,7 +2976,7 @@ function ranchoItemModal(item, box, overlay) {
 function openAuxWizard() {
   if (document.querySelector(".action-overlay:not(#settingsOverlay)")) return;
   const { overlay, menu } = showModal("🤝 Auxiliar financeiro");
-  const draft = { house: aux.house || "", people: aux.people || 1, income: aux.income.map(x => ({ ...x })), items: aux.items.map(x => ({ ...x })), budget: aux.rancho.budget || 0 };
+  const draft = { house: aux.house || "", people: aux.people || 1, meals: aux.meals || 2, income: aux.income.map(x => ({ ...x })), items: aux.items.map(x => ({ ...x })), budget: aux.rancho.budget || 0 };
   const reset = (title, sub) => {
     menu.innerHTML = "";
     menu.appendChild(planEl("h2", title));
@@ -3030,13 +3030,25 @@ function openAuxWizard() {
     addModalButton(menu, have.length ? "Pronto, continuar" : "Não tenho, continuar", next);
     addModalButton(menu, "◀ Voltar", prev, "cancel");
   }
-  function s4() { listStep("act", "Você tem atividades ou hobbies que custam?", "Academia, muay thai, faculdade, curso… Adicione um por vez.", ["Academia", "Muay thai", "Faculdade", "Curso"], s5, s3); }
-  function s5() { listStep("fix", "Quais são seus gastos fixos?", "Aluguel, moto/carro, internet, celular, luz, água… Adicione um por vez.", ["Aluguel", "Moto", "Carro", "Internet", "Celular", "Luz", "Água"], s6, s4); }
+  function s4() { listStep("act", "Você tem atividades ou hobbies que custam?", "Academia, muay thai, faculdade, curso… Adicione um por vez.", ["Academia", "Muay thai", "Jiu-jitsu", "Futebol", "Faculdade", "Curso", "Inglês", "Streaming", "Jogos", "Cinema", "Saídas / bar", "Cabelo / barba", "Viagens", "Igreja / dízimo", "Pet"], s5, s3); }
+  function s5() { listStep("fix", "Quais são seus gastos fixos?", "Aluguel, moto/carro, internet, celular, luz, água… Adicione um por vez.", ["Aluguel", "Moto", "Carro", "Gasolina", "Seguro", "Internet", "Celular", "Luz", "Água", "Gás", "Plano de saúde", "Condomínio"], s6, s4); }
   function s6() {
-    reset("Quanto quer gastar por mês com o rancho?", "É a comida e itens básicos de casa. Dá para ajustar depois.");
-    const f = makeField(menu, "Rancho do mês", "text", draft.budget ? moneyInputText(draft.budget) : "", "0,00");
-    addModalButton(menu, "Ver meu resumo", () => { draft.budget = Math.max(0, parseMoneyText(f.value) || 0); s7(); });
+    reset("Quantas refeições você faz em casa por dia?", "Por pessoa. Com isso eu calculo uma média de quanto vai de comida no mercado por mês.");
+    [[1, "1 (só janta)"], [2, "2 (almoço e janta)"], [3, "3 (café, almoço e janta)"], [4, "4 (com lanche da tarde)"]]
+      .forEach(([n, label]) => addModalButton(menu, label, () => { draft.meals = n; s6b(); }));
     addModalButton(menu, "◀ Voltar", s5, "cancel");
+  }
+  function s6b() {
+    const per = 9; // média de R$ por refeição feita em casa (comida básica + itens de limpeza e higiene)
+    const days = 30;
+    const sug = Math.round(draft.people * draft.meals * days * per / 10) * 10;
+    const low = Math.round(sug * 0.8 / 10) * 10, high = Math.round(sug * 1.25 / 10) * 10;
+    reset("Sugestão para o rancho", draft.people + " pessoa(s) × " + draft.meals + " refeição(ões) por dia × " + days + " dias, a cerca de " + auxMoney(per) + " por refeição.");
+    menu.appendChild(planEl("h2", "Em média " + auxMoney(sug) + " por mês"));
+    menu.appendChild(planEl("p", "Apertado: " + auxMoney(low) + " · Confortável: " + auxMoney(high) + ". É só uma média; você pode ajustar abaixo."));
+    const f = makeField(menu, "Rancho do mês", "text", moneyInputText(draft.budget && draft.budgetFrom === "user" ? draft.budget : sug), "0,00");
+    addModalButton(menu, "Ver meu resumo", () => { draft.budget = Math.max(0, parseMoneyText(f.value) || 0); draft.budgetFrom = "user"; s7(); });
+    addModalButton(menu, "◀ Voltar", s6, "cancel");
   }
   function s7() {
     const inc = draft.income.reduce((s, x) => s + x.amount, 0);
@@ -3050,7 +3062,7 @@ function openAuxWizard() {
     menu.appendChild(res);
     menu.appendChild(planEl("p", left >= 0 ? "Esse valor que sobra pode ir para os Cofres, no 3° Passo." : "Os gastos passam da renda. Vale rever alguma atividade ou o valor do rancho; é só uma sugestão, você decide."));
     const done = (apply) => {
-      aux.house = draft.house; aux.people = draft.people; aux.income = draft.income; aux.items = draft.items; aux.rancho.budget = draft.budget;
+      aux.house = draft.house; aux.people = draft.people; aux.meals = draft.meals; aux.income = draft.income; aux.items = draft.items; aux.rancho.budget = draft.budget;
       if (draft.budget > 0 && !aux.rancho.items.length) aux.rancho.items = ranchoGenerate(draft.budget, draft.people);
       auxSave();
       if (apply) {
@@ -3066,7 +3078,7 @@ function openAuxWizard() {
     };
     addModalButton(menu, "✅ Salvar e passar para o Planejamento", () => done(true));
     addModalButton(menu, "Só guardar as respostas", () => done(false));
-    addModalButton(menu, "◀ Voltar", s6, "cancel");
+    addModalButton(menu, "◀ Voltar", s6b, "cancel");
   }
   s1();
 }
