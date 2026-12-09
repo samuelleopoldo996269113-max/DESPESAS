@@ -2781,21 +2781,30 @@ INFO_PT.steps = ["Três telas", "Deslize para o lado (ou toque nas bolinhas) par
   window.irPasso = irPasso;
   window.passoAtual = () => pass;
 
-  // deslizar de lado
+  // deslizar de lado (dispara assim que o dedo anda um pouco para o lado)
   let sx = 0, sy = 0, tracking = false;
-  document.addEventListener("touchstart", e => {
-    tracking = false;
-    if (e.touches.length !== 1 || settings.view.steps === false) return;
-    if (document.querySelector(".action-overlay") || (document.getElementById("txOverlay") && !document.getElementById("txOverlay").hidden)) return;
-    const so = document.getElementById("settingsOverlay"); if (so && !so.hidden) return;
-    if (e.target.closest("input, textarea, select, canvas, .charts-body, [data-noswipe]")) return;
-    sx = e.touches[0].clientX; sy = e.touches[0].clientY; tracking = true;
+  const blocked = target => {
+    if (settings.view.steps === false) return true;
+    if (document.querySelector(".action-overlay:not(#settingsOverlay)")) return true;
+    const tx = document.getElementById("txOverlay"), so = document.getElementById("settingsOverlay");
+    if ((tx && !tx.hidden) || (so && !so.hidden)) return true;
+    return !!(target && target.closest && target.closest("input, textarea, select, canvas, [data-noswipe]"));
+  };
+  document.documentElement.style.touchAction = "pan-y";
+  document.body.style.touchAction = "pan-y";
+  document.addEventListener("pointerdown", e => {
+    tracking = !blocked(e.target) && (e.pointerType !== "mouse" || e.button === 0);
+    sx = e.clientX; sy = e.clientY;
   }, { passive: true });
-  document.addEventListener("touchend", e => {
-    if (!tracking) return; tracking = false;
-    const c = e.changedTouches[0], dx = c.clientX - sx, dy = c.clientY - sy;
-    if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.6) irPasso(pass + (dx < 0 ? 1 : -1));
+  document.addEventListener("pointermove", e => {
+    if (!tracking) return;
+    const dx = e.clientX - sx, dy = e.clientY - sy;
+    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      tracking = false;
+      irPasso(pass + (dx < 0 ? 1 : -1));
+    } else if (Math.abs(dy) > 40 && Math.abs(dy) > Math.abs(dx) * 1.2) tracking = false;
   }, { passive: true });
+  ["pointerup", "pointercancel"].forEach(ev => document.addEventListener(ev, () => { tracking = false; }, { passive: true }));
 
   const oldApply = applyView;
   applyView = function () { oldApply(); place(); };
