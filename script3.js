@@ -2804,3 +2804,270 @@ INFO_PT.steps = ["Três telas", "Deslize para o lado (ou toque nas bolinhas) par
   render = function () { const r = oldRender.apply(this, arguments); layout(); return r; };
   place();
 })();
+
+/* ---------- 2° PASSO: AUXILIAR FINANCEIRO (entrevista) E RANCHO ---------- */
+Object.assign(I18N.pt, { auxBtn: "🤝 Auxiliar financeiro", ranchoBtn: "🛒 Rancho e lista de compras" });
+Object.assign(I18N.en, { auxBtn: "🤝 Financial helper", ranchoBtn: "🛒 Groceries and shopping list" });
+Object.assign(I18N.es, { auxBtn: "🤝 Asistente financiero", ranchoBtn: "🛒 Compras y lista del mercado" });
+
+const AUX_KEY = "minhasDespesasAux";
+let aux = { house: "", people: 1, income: [], items: [], rancho: { budget: 0, items: [] } };
+try {
+  const raw = JSON.parse(localStorage.getItem(AUX_KEY) || "null");
+  if (raw && typeof raw === "object") aux = Object.assign(aux, raw);
+  if (!Array.isArray(aux.items)) aux.items = [];
+  if (!Array.isArray(aux.income)) aux.income = [];
+  if (!aux.rancho || !Array.isArray(aux.rancho.items)) aux.rancho = { budget: 0, items: [] };
+} catch {}
+function auxSave() { try { localStorage.setItem(AUX_KEY, JSON.stringify(aux)); } catch {} }
+const auxMoney = v => money(Number(v) || 0);
+
+/* Itens básicos do rancho (para 1 pessoa por mês). prio 1 = essencial, maior número = corta primeiro. */
+const RANCHO_BASE = [
+  ["Arroz", "5 kg", 30, 1, true], ["Feijão", "2 kg", 14, 1, true], ["Ovos", "30 un", 24, 1, true],
+  ["Óleo", "1 un", 7, 1, false], ["Sal", "1 kg", 3, 1, false], ["Frango", "3 kg", 36, 1, true],
+  ["Macarrão", "2 kg", 12, 2, true], ["Batata", "3 kg", 15, 2, true], ["Cebola", "1 kg", 6, 2, false],
+  ["Tomate", "2 kg", 14, 2, false], ["Alho", "200 g", 6, 2, false], ["Café", "500 g", 20, 2, false],
+  ["Açúcar", "2 kg", 10, 2, false], ["Leite", "6 L", 36, 2, true], ["Banana", "4 kg", 20, 2, true],
+  ["Carne moída", "2 kg", 50, 2, true], ["Papel higiênico", "12 rolos", 18, 2, false],
+  ["Sabão em pó", "1 un", 12, 2, false], ["Detergente", "2 un", 6, 2, false],
+  ["Pão de forma", "2 un", 18, 3, true], ["Molho de tomate", "4 un", 8, 3, false], ["Sardinha em lata", "4 un", 24, 3, false],
+  ["Margarina", "1 un", 8, 3, false], ["Sabonete", "4 un", 8, 3, false]
+];
+
+function ranchoGenerate(budget, people) {
+  const p = Math.max(1, Math.min(10, Number(people) || 1));
+  let list = RANCHO_BASE.map(([name, qty, price, prio, scale], i) => ({
+    id: "r" + i + "-" + Date.now().toString(36), name, qty: scale && p > 1 ? qty.replace(/^\d+([.,]\d+)?/, n => String(Math.round(parseFloat(n.replace(",", ".")) * p * 10) / 10).replace(".", ",")) : qty,
+    price: Math.round(price * (scale ? p : 1) * 100) / 100, prio, done: false, cut: false
+  }));
+  list.sort((a, b) => a.prio - b.prio);
+  let sum = 0;
+  list.forEach(it => { if (sum + it.price <= budget) sum += it.price; else it.cut = true; });
+  return list;
+}
+const ranchoTotal = () => aux.rancho.items.filter(i => !i.cut).reduce((s, i) => s + (Number(i.price) || 0), 0);
+
+function openRanchoPage() {
+  if (document.querySelector(".rancho-page")) return;
+  const overlay = document.createElement("div");
+  overlay.className = "action-overlay plan-page rancho-page";
+  const box = document.createElement("div");
+  box.className = "plan-box";
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
+  renderRancho(box, overlay);
+}
+
+function renderRancho(box, overlay) {
+  const keep = overlay.scrollTop;
+  box.innerHTML = "";
+  const r = aux.rancho;
+  const head = planEl("div", null, "plan-head");
+  const close = planEl("button", "✕"); close.type = "button";
+  close.addEventListener("click", () => overlay.remove());
+  head.append(planEl("h2", "🛒 Rancho"), close);
+  box.appendChild(head);
+  box.appendChild(planEl("p", "Lista básica e barata para o mês, que cabe no valor que você define. Os preços são estimativas: toque no item para ajustar. No mercado, marque o que já pegou."));
+
+  const card = planEl("div", null, "plan-card");
+  card.appendChild(planEl("div", "Quanto você quer gastar no mês com o rancho?", "plan-small"));
+  const input = document.createElement("input");
+  input.type = "text"; input.inputMode = "decimal"; input.placeholder = "0,00"; input.autocomplete = "off";
+  input.value = r.budget ? moneyInputText(r.budget) : "";
+  input.addEventListener("change", () => { r.budget = Math.max(0, parseMoneyText(input.value) || 0); auxSave(); renderRancho(box, overlay); });
+  card.appendChild(input);
+  box.appendChild(card);
+
+  const gen = document.createElement("button");
+  gen.type = "button";
+  gen.textContent = r.items.length ? "🔄 Gerar a lista de novo" : "✨ Gerar lista";
+  gen.addEventListener("click", () => {
+    if (!(r.budget > 0)) { input.focus(); return; }
+    const go = () => { r.items = ranchoGenerate(r.budget, aux.people); auxSave(); renderRancho(box, overlay); };
+    if (!r.items.length) return go();
+    const { menu } = showModal("Gerar de novo?", "A lista atual será trocada por uma nova, com os preços padrão.");
+    addModalButton(menu, "Sim, gerar", () => { menu.parentNode.remove(); go(); });
+    addModalButton(menu, t("cancel") || "Cancelar", () => menu.parentNode.remove(), "cancel");
+  });
+  box.appendChild(gen);
+
+  if (r.items.length) {
+    const total = ranchoTotal();
+    const sum = planEl("div", null, "plan-card");
+    sum.appendChild(planEl("div", "Total da lista", "plan-small"));
+    sum.appendChild(planEl("div", auxMoney(total) + (r.budget ? " de " + auxMoney(r.budget) : ""), "plan-big"));
+    if (r.budget) sum.appendChild(planEl("div", total <= r.budget ? "Sobram " + auxMoney(r.budget - total) : "Passou " + auxMoney(total - r.budget) + " do valor", "plan-small"));
+    box.appendChild(sum);
+
+    const row = (it) => {
+      const d = planEl("div", null, "plan-row");
+      const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = !!it.done; cb.style.cssText = "width:22px;height:22px;flex:none";
+      cb.addEventListener("change", () => { it.done = cb.checked; auxSave(); renderRancho(box, overlay); });
+      const nm = planEl("span", it.name + " · " + it.qty);
+      nm.style.cssText = "flex:1;margin:0 10px;" + (it.done ? "text-decoration:line-through;opacity:.55;" : "");
+      const pr = planEl("button", auxMoney(it.price)); pr.type = "button";
+      pr.style.cssText = "width:auto;margin:0;padding:6px 10px";
+      pr.addEventListener("click", () => ranchoItemModal(it, box, overlay));
+      d.style.cssText = "display:flex;align-items:center;";
+      d.append(cb, nm, pr);
+      return d;
+    };
+    const inList = r.items.filter(i => !i.cut), cut = r.items.filter(i => i.cut);
+    inList.forEach(it => box.appendChild(row(it)));
+    if (cut.length) {
+      box.appendChild(planEl("h3", "Não coube no valor (cortado por prioridade)"));
+      cut.forEach(it => box.appendChild(row(it)));
+    }
+    if (r.items.some(i => i.done)) {
+      const clr = document.createElement("button"); clr.type = "button"; clr.textContent = "🧹 Limpar marcados";
+      clr.addEventListener("click", () => { r.items.forEach(i => { i.done = false; }); auxSave(); renderRancho(box, overlay); });
+      box.appendChild(clr);
+    }
+  }
+  const add = document.createElement("button"); add.type = "button"; add.textContent = "➕ Novo item";
+  add.addEventListener("click", () => ranchoItemModal(null, box, overlay));
+  box.appendChild(add);
+  overlay.scrollTop = keep;
+}
+
+function ranchoItemModal(item, box, overlay) {
+  const { overlay: ov, menu } = showModal(item ? "Editar item" : "Novo item");
+  const n = makeField(menu, "Nome", "text", item ? item.name : "", ""); n.maxLength = 40;
+  const q = makeField(menu, "Quantidade", "text", item ? item.qty : "", "ex.: 2 kg"); q.maxLength = 20;
+  const p = makeField(menu, "Preço estimado", "text", item ? moneyInputText(item.price) : "", "0,00");
+  const err = modalMessage(menu);
+  addModalButton(menu, "Salvar", () => {
+    const name = n.value.trim(), price = parseMoneyText(p.value);
+    if (!name) return err("Digite o nome.");
+    if (!(price >= 0)) return err("Preço inválido.");
+    if (item) { item.name = name; item.qty = q.value.trim(); item.price = price; }
+    else aux.rancho.items.push({ id: "r" + Date.now().toString(36), name, qty: q.value.trim(), price, prio: 2, done: false, cut: false });
+    auxSave(); ov.remove(); renderRancho(box, overlay);
+  });
+  if (item) addModalButton(menu, "Apagar item", () => {
+    aux.rancho.items = aux.rancho.items.filter(i => i !== item); auxSave(); ov.remove(); renderRancho(box, overlay);
+  }, "danger");
+  addModalButton(menu, t("cancel") || "Cancelar", () => ov.remove(), "cancel");
+}
+
+/* ----- entrevista ----- */
+function openAuxWizard() {
+  if (document.querySelector(".action-overlay:not(#settingsOverlay)")) return;
+  const { overlay, menu } = showModal("🤝 Auxiliar financeiro");
+  const draft = { house: aux.house || "", people: aux.people || 1, income: aux.income.map(x => ({ ...x })), items: aux.items.map(x => ({ ...x })), budget: aux.rancho.budget || 0 };
+  const reset = (title, sub) => {
+    menu.innerHTML = "";
+    menu.appendChild(planEl("h2", title));
+    if (sub) menu.appendChild(planEl("p", sub));
+  };
+  const cancel = () => addModalButton(menu, t("cancel") || "Cancelar", () => overlay.remove(), "cancel");
+
+  function s1() {
+    reset("Com quem você mora?", "Vou fazer algumas perguntas, uma de cada vez, para montar o seu orçamento do mês.");
+    [["alone", "🙋 Sozinho(a)", 1], ["couple", "💑 Com esposa/marido", 2], ["parents", "👨‍👩‍👦 Com mãe/pai", 2], ["kids", "👨‍👩‍👧 Com filhos", 3], ["other", "🏠 Outro", 2]]
+      .forEach(([k, label, n]) => addModalButton(menu, label, () => { draft.house = k; if (!draft.people || draft.house !== aux.house) draft.people = n; s2(); }));
+    cancel();
+  }
+  function s2() {
+    reset("Quantas pessoas moram na casa?", "Contando com você. Isso ajusta o tamanho do rancho.");
+    const f = makeField(menu, "Pessoas", "number", String(draft.people), ""); f.min = 1; f.max = 10;
+    addModalButton(menu, "Continuar", () => { draft.people = Math.max(1, Math.min(10, parseInt(f.value, 10) || 1)); s3(); });
+    addModalButton(menu, "◀ Voltar", s1, "cancel");
+  }
+  function s3() {
+    const couple = draft.house === "couple";
+    reset(couple ? "Quanto cada um recebe por mês?" : "Quanto você recebe por mês?", "Pode ser aproximado. Deixe em branco o que não se aplica.");
+    const mine = makeField(menu, couple ? "Seu salário" : "Salário / renda", "text", draft.income[0] ? moneyInputText(draft.income[0].amount) : "", "0,00");
+    const other = couple ? makeField(menu, "Salário do(a) parceiro(a)", "text", draft.income[1] ? moneyInputText(draft.income[1].amount) : "", "0,00") : null;
+    addModalButton(menu, "Continuar", () => {
+      draft.income = [];
+      const a = parseMoneyText(mine.value) || 0, b = other ? (parseMoneyText(other.value) || 0) : 0;
+      if (a > 0) draft.income.push({ name: "Meu salário", amount: a });
+      if (b > 0) draft.income.push({ name: "Salário do(a) parceiro(a)", amount: b });
+      s4();
+    });
+    addModalButton(menu, "◀ Voltar", s2, "cancel");
+  }
+  const kindItems = k => draft.items.filter(i => i.kind === k);
+  function listStep(kind, title, sub, quick, next, prev) {
+    reset(title, sub);
+    const have = kindItems(kind);
+    if (have.length) menu.appendChild(planEl("p", have.map(i => i.name + " " + auxMoney(i.amount)).join(" · ")));
+    const chips = planEl("div", null, "plan-chips");
+    const n = makeField(menu, "Nome", "text", "", "");
+    n.maxLength = 40;
+    quick.forEach(q => { const c = document.createElement("button"); c.type = "button"; c.textContent = q; c.className = "plan-chip"; c.addEventListener("click", () => { n.value = q; }); chips.appendChild(c); });
+    menu.insertBefore(chips, menu.querySelector("label"));
+    const v = makeField(menu, "Quanto custa por mês?", "text", "", "0,00");
+    const err = modalMessage(menu);
+    addModalButton(menu, "➕ Adicionar", () => {
+      const name = n.value.trim(), amount = parseMoneyText(v.value);
+      if (!name || !(amount > 0)) return err("Preencha o nome e o valor.");
+      draft.items.push({ name, amount, kind }); listStep(kind, title, sub, quick, next, prev);
+    });
+    addModalButton(menu, have.length ? "Pronto, continuar" : "Não tenho, continuar", next);
+    addModalButton(menu, "◀ Voltar", prev, "cancel");
+  }
+  function s4() { listStep("act", "Você tem atividades ou hobbies que custam?", "Academia, muay thai, faculdade, curso… Adicione um por vez.", ["Academia", "Muay thai", "Faculdade", "Curso"], s5, s3); }
+  function s5() { listStep("fix", "Quais são seus gastos fixos?", "Aluguel, moto/carro, internet, celular, luz, água… Adicione um por vez.", ["Aluguel", "Moto", "Carro", "Internet", "Celular", "Luz", "Água"], s6, s4); }
+  function s6() {
+    reset("Quanto quer gastar por mês com o rancho?", "É a comida e itens básicos de casa. Dá para ajustar depois.");
+    const f = makeField(menu, "Rancho do mês", "text", draft.budget ? moneyInputText(draft.budget) : "", "0,00");
+    addModalButton(menu, "Ver meu resumo", () => { draft.budget = Math.max(0, parseMoneyText(f.value) || 0); s7(); });
+    addModalButton(menu, "◀ Voltar", s5, "cancel");
+  }
+  function s7() {
+    const inc = draft.income.reduce((s, x) => s + x.amount, 0);
+    const act = kindItems("act").reduce((s, x) => s + x.amount, 0), fix = kindItems("fix").reduce((s, x) => s + x.amount, 0);
+    const left = inc - act - fix - draft.budget;
+    reset("Seu mês em resumo");
+    [["Renda", inc], ["Gastos fixos", -fix], ["Atividades", -act], ["Rancho", -draft.budget]].forEach(([l, v]) => {
+      menu.appendChild(planEl("p", l + ": " + (v < 0 ? "− " : "") + auxMoney(Math.abs(v))));
+    });
+    const res = planEl("h2", (left >= 0 ? "Sobra " : "Falta ") + auxMoney(Math.abs(left)) + " no mês");
+    menu.appendChild(res);
+    menu.appendChild(planEl("p", left >= 0 ? "Esse valor que sobra pode ir para os Cofres, no 3° Passo." : "Os gastos passam da renda. Vale rever alguma atividade ou o valor do rancho; é só uma sugestão, você decide."));
+    const done = (apply) => {
+      aux.house = draft.house; aux.people = draft.people; aux.income = draft.income; aux.items = draft.items; aux.rancho.budget = draft.budget;
+      if (draft.budget > 0 && !aux.rancho.items.length) aux.rancho.items = ranchoGenerate(draft.budget, draft.people);
+      auxSave();
+      if (apply) {
+        if (inc > 0) priv.plan.income = Math.round(inc * 100) / 100;
+        const names = new Set(priv.plan.fixed.map(x => x.name.toLowerCase()));
+        const add = (name, amount) => { if (amount > 0 && !names.has(name.toLowerCase()) && priv.plan.fixed.length < 40) { priv.plan.fixed.push({ id: crypto.randomUUID(), name, amount }); names.add(name.toLowerCase()); } };
+        draft.items.forEach(i => add(i.name, i.amount));
+        add("Rancho", draft.budget);
+        planSave();
+      }
+      overlay.remove();
+      if (draft.budget > 0) openRanchoPage();
+    };
+    addModalButton(menu, "✅ Salvar e passar para o Planejamento", () => done(true));
+    addModalButton(menu, "Só guardar as respostas", () => done(false));
+    addModalButton(menu, "◀ Voltar", s6, "cancel");
+  }
+  s1();
+}
+
+(function setupAuxButtons() {
+  const body = document.querySelector("#step2 .step-body");
+  if (!body) return;
+  const mkBox = (id, key, fn) => {
+    const sec = document.createElement("section");
+    sec.className = "vaults"; sec.id = id;
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "charts-toggle";
+    b.innerHTML = '<span data-aux="' + key + '"></span><span>&#8250;</span>';
+    b.addEventListener("click", fn);
+    sec.appendChild(b);
+    body.insertBefore(sec, body.firstChild);
+    return sec;
+  };
+  mkBox("ranchoBox", "ranchoBtn", openRanchoPage);
+  mkBox("auxBox", "auxBtn", openAuxWizard);
+  const fill = () => document.querySelectorAll("[data-aux]").forEach(el => { el.textContent = t(el.dataset.aux); });
+  fill();
+  const old = applyView;
+  applyView = function () { old(); fill(); };
+})();
