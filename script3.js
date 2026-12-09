@@ -67,7 +67,7 @@ Object.assign(I18N.es, {
 const VIEW_GROUPS = [
   ["viewMain", ["totalPay", "totalRemaining", "wallet", "cardTotal", "charts", "filters", "vaults", "scan"]],
   ["viewAlerts", ["alertOverdue", "alertSoon", "alertBudget", "alertBackup"]],
-  ["viewExtras", ["compare", "yearly", "notes", "sort", "swipe", "overdueHighlight", "merge", "plan", "sched"]]
+  ["viewExtras", ["compare", "yearly", "notes", "sort", "swipe", "overdueHighlight", "merge", "plan", "sched", "contacts"]]
 ];
 
 function applyView() {
@@ -553,6 +553,8 @@ document.getElementById("yearToggle").addEventListener("click", () => { yearOpen
 function applyExtraLabels() {
   applyView();
   applyPlanLabels();
+  setText("contactsButtonText", t("contactsBtn"));
+  setText("lblContactField", t("contactField"));
   renderViewPanel();
   renderSoonDays();
   fillSortSelect();
@@ -1280,8 +1282,260 @@ function renderPlanPage(box, overlay) {
 }
 
 document.getElementById("planButton").addEventListener("click", openPlanPage);
+
+/* ---------- CONTATOS ----------
+   Cada pessoa é uma "pasta": mostra só o que está pendente com ela (o que você deve e o que ela te deve). */
+function fillContactSelect(select, selected) {
+  if (!select) return;
+  select.innerHTML = "";
+  const none = document.createElement("option");
+  none.value = ""; none.textContent = t("contactNone");
+  select.appendChild(none);
+  priv.contacts.forEach(c => {
+    const opt = document.createElement("option");
+    opt.value = c.id; opt.textContent = "👤 " + c.name;
+    select.appendChild(opt);
+  });
+  const add = document.createElement("option");
+  add.value = "__new"; add.textContent = t("contactNewOpt");
+  select.appendChild(add);
+  select.value = selected && priv.contacts.some(c => c.id === selected) ? selected : "";
+  if (!select.dataset.bound) {
+    select.dataset.bound = "1";
+    select.addEventListener("change", () => {
+      if (select.value !== "__new") return;
+      select.value = "";
+      contactNameModal(null, contact => { fillContactSelect(select, contact.id); });
+    });
+  }
+}
+
+function contactNameModal(contact, done) {
+  const { overlay, menu } = showModal(t(contact ? "contactRename" : "contactNew"));
+  const input = makeField(menu, t("contactName"), "text", contact ? contact.name : "", "");
+  input.maxLength = 30;
+  input.autocomplete = "off";
+  const showError = modalMessage(menu);
+  addModalButton(menu, t("save"), () => {
+    const name = input.value.trim().slice(0, 30);
+    if (!name) { showError(t("contactNameReq")); return; }
+    let target = contact;
+    if (target) target.name = name;
+    else {
+      if (priv.contacts.length >= 60) { showError(t("contactMax")); return; }
+      target = { id: crypto.randomUUID(), name };
+      priv.contacts.push(target);
+    }
+    saveData();
+    overlay.remove();
+    if (done) done(target);
+  });
+  addModalButton(menu, t("cancel"), () => overlay.remove(), "cancel-action");
+}
+
+/* Lançamentos ligados a uma pessoa, já no formato de "ocorrência" (as mensais aparecem pelo mês de hoje). */
+function contactItems(id) {
+  const today = new Date();
+  const list = [];
+  transactions.forEach(tx => {
+    if (tx.contact !== id || tx.repeat === "monthly") return;
+    list.push({ ...tx, originalId: tx.id });
+  });
+  getMonthTransactions(today).forEach(tx => { if (tx.contact === id && tx.repeat === "monthly") list.push(tx); });
+  return list.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+function contactPending(tx) {
+  const today = dateString(new Date());
+  if (tx.type === "income") return isNotReceived(tx) || tx.date > today;
+  return !tx.paid;
+}
+
+function contactSummary(id) {
+  let owe = 0, owed = 0;
+  contactItems(id).forEach(tx => {
+    if (!contactPending(tx)) return;
+    if (tx.type === "income") owed += tx.amount;
+    else owe += leftOf(tx);
+  });
+  owe = Math.round(owe * 100) / 100;
+  owed = Math.round(owed * 100) / 100;
+  return { owe, owed, net: Math.round((owed - owe) * 100) / 100 };
+}
+
+function contactBalanceText(sum) {
+  if (sum.net > 0) return t("contactOwesYou").replace("{v}", money(sum.net));
+  if (sum.net < 0) return t("contactYouOwe").replace("{v}", money(-sum.net));
+  return t("contactEven");
+}
+
+function openContactsPage() {
+  if (document.querySelector(".contacts-page")) return;
+  const overlay = document.createElement("div");
+  overlay.className = "action-overlay plan-page contacts-page";
+  const box = document.createElement("div");
+  box.className = "plan-box";
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
+  renderContactsPage(box, overlay);
+}
+
+function contactsHead(box, overlay, title, onBack) {
+  const head = planEl("div", null, "plan-head");
+  head.appendChild(planEl("h2", title));
+  const close = planEl("button", "✕");
+  close.type = "button";
+  close.addEventListener("click", () => overlay.remove());
+  head.appendChild(close);
+  box.appendChild(head);
+}
+
+function renderContactsPage(box, overlay) {
+  box.innerHTML = "";
+  contactsHead(box, overlay, t("contactsTitle"));
+  box.appendChild(planEl("p", t("contactsHelp"), "plan-small"));
+
+  if (!priv.contacts.length) box.appendChild(planEl("div", t("contactsEmpty"), "plan-card plan-small"));
+  priv.contacts.slice().sort((a, b) => a.name.localeCompare(b.name)).forEach(c => {
+    const sum = contactSummary(c.id);
+    const row = planEl("div", null, "plan-row");
+    row.append(planEl("span", "👤 " + c.name), planEl("b", sum.net === 0 ? "✓" : money(Math.abs(sum.net))));
+    row.appendChild(planEl("small", contactBalanceText(sum), "plan-small"));
+    row.style.flexWrap = "wrap";
+    row.addEventListener("click", () => renderContactFolder(box, overlay, c));
+    box.appendChild(row);
+  });
+
+  const add = planEl("button", t("contactAdd"), "plan-add");
+  add.type = "button";
+  add.addEventListener("click", () => contactNameModal(null, () => renderContactsPage(box, overlay)));
+  box.appendChild(add);
+}
+
+function renderContactFolder(box, overlay, contact) {
+  if (!priv.contacts.includes(contact)) { renderContactsPage(box, overlay); return; }
+  box.innerHTML = "";
+  contactsHead(box, overlay, "👤 " + contact.name);
+  const back = planEl("button", t("contactBack"), "plan-add");
+  back.type = "button";
+  back.addEventListener("click", () => renderContactsPage(box, overlay));
+  box.appendChild(back);
+
+  const sum = contactSummary(contact.id);
+  const card = planEl("div", null, "plan-card");
+  card.appendChild(planEl("div", contactBalanceText(sum), "plan-big"));
+  card.appendChild(planEl("div", t("contactYouOweLine").replace("{v}", money(sum.owe)), "plan-small"));
+  card.appendChild(planEl("div", t("contactOwesLine").replace("{v}", money(sum.owed)), "plan-small"));
+  box.appendChild(card);
+
+  const items = contactItems(contact.id);
+  const pendingOwe = items.filter(tx => tx.type !== "income" && contactPending(tx));
+  const pendingOwed = items.filter(tx => tx.type === "income" && contactPending(tx));
+  const done = items.filter(tx => !contactPending(tx));
+
+  const section = (title, list, emptyText) => {
+    box.appendChild(planEl("h3", title, "plan-sub"));
+    if (!list.length) { box.appendChild(planEl("div", emptyText, "plan-small")); return; }
+    list.forEach(tx => {
+      const row = planEl("div", null, "plan-row");
+      const label = tx.description + " · " + formatDate(tx.date);
+      row.append(planEl("span", label), planEl("b", money(tx.type === "income" ? tx.amount : leftOf(tx))));
+      if (contactPending(tx) || true) row.addEventListener("click", () => contactItemModal(tx, () => renderContactFolder(box, overlay, contact)));
+      box.appendChild(row);
+    });
+  };
+  section(t("contactSecOwe"), pendingOwe, t("contactNothing"));
+  section(t("contactSecOwed"), pendingOwed, t("contactNothing"));
+  if (done.length) section(t("contactSecDone"), done.slice(-15).reverse(), "");
+
+  if (pendingOwe.length || pendingOwed.some(tx => isNotReceived(tx))) {
+    const settle = planEl("button", t("contactSettle"), "plan-add");
+    settle.type = "button";
+    settle.addEventListener("click", () => {
+      const { overlay: ov, menu } = showModal(t("contactSettle").replace("🤝 ", ""), t("contactSettleText"));
+      addModalButton(menu, t("contactSettleYes"), () => {
+        ov.remove();
+        pendingOwe.forEach(tx => setPaid(tx, true));
+        pendingOwed.forEach(tx => { if (isNotReceived(tx)) setReceived(tx, true); });
+        renderContactFolder(box, overlay, contact);
+      });
+      addModalButton(menu, t("cancel"), () => ov.remove(), "cancel-action");
+    });
+    box.appendChild(settle);
+  }
+
+  const rename = planEl("button", t("contactRename"), "plan-add");
+  rename.type = "button";
+  rename.addEventListener("click", () => contactNameModal(contact, () => renderContactFolder(box, overlay, contact)));
+  box.appendChild(rename);
+
+  const del = planEl("button", t("contactDelete"), "plan-add");
+  del.type = "button";
+  del.addEventListener("click", () => {
+    const { overlay: ov, menu } = showModal(t("contactDelete").replace("🗑 ", ""), t("contactDeleteText"));
+    addModalButton(menu, t("contactDeleteYes"), () => {
+      ov.remove();
+      priv.contacts = priv.contacts.filter(c => c !== contact);
+      transactions.forEach(tx => { if (tx.contact === contact.id) delete tx.contact; });
+      saveData();
+      render();
+      renderContactsPage(box, overlay);
+    }, "delete-action");
+    addModalButton(menu, t("cancel"), () => ov.remove(), "cancel-action");
+  });
+  box.appendChild(del);
+}
+
+/* Toque numa linha da pasta: ação principal sem sair da pasta. */
+function contactItemModal(tx, refresh) {
+  const { overlay, menu } = showModal(tx.description, money(tx.amount) + " · " + formatDate(tx.date));
+  if (tx.type === "income") {
+    if (isNotReceived(tx)) addModalButton(menu, t("markReceived"), () => { overlay.remove(); setReceived(tx, true); refresh(); });
+    else if (tx.date <= dateString(new Date())) addModalButton(menu, t("markNotReceived"), () => { overlay.remove(); setReceived(tx, false); refresh(); });
+    else menu.appendChild(planEl("p", t("contactFuture"), "plan-small"));
+  } else {
+    addModalButton(menu, tx.paid ? t("markPending") : t("markPaid"), () => { overlay.remove(); setPaid(tx, !tx.paid); refresh(); });
+  }
+  addModalButton(menu, t("cancel"), () => overlay.remove(), "cancel-action");
+}
+
+document.getElementById("contactsButton").addEventListener("click", openContactsPage);
+
 function applyPlanLabels() { setText("planButtonText", t("planBtn")); }
 
+Object.assign(I18N.pt, {
+  v_contacts: "Contatos (pastas por pessoa)", contactsBtn: "👥 Contatos", contactsTitle: "Contatos", contactsHelp: "Toque em uma pessoa para ver só o que é dela.",
+  contactsEmpty: "Nenhum contato ainda. Crie o primeiro, por exemplo o seu chefe.", contactAdd: "➕ Novo contato", contactNew: "Novo contato", contactName: "Nome",
+  contactNameReq: "Digite o nome.", contactMax: "Limite de 60 contatos.", contactField: "Contato (opcional)", contactNone: "Nenhum", contactNewOpt: "➕ Novo contato...",
+  contactOwesYou: "Te devem {v}", contactYouOwe: "Você deve {v}", contactEven: "Tudo em dia",
+  contactBack: "‹ Voltar aos contatos", contactYouOweLine: "Você deve: {v}", contactOwesLine: "Te devem: {v}",
+  contactSecOwe: "O que você deve pagar", contactSecOwed: "O que vão te pagar", contactSecDone: "Já resolvido", contactNothing: "Nada pendente.",
+  contactSettle: "🤝 Acertar tudo", contactSettleText: "Marca como paga toda despesa pendente deste contato e como recebida toda entrada que estava como não recebida. Entradas com data futura continuam esperando.", contactSettleYes: "Sim, acertar",
+  contactRename: "✏️ Renomear contato", contactDelete: "🗑 Excluir contato", contactDeleteText: "O contato é apagado, mas os lançamentos continuam na lista, só sem o contato.", contactDeleteYes: "Excluir contato",
+  contactFuture: "Esta entrada tem data futura; ela fica pendente até lá."
+});
+Object.assign(I18N.en, {
+  v_contacts: "Contacts (a folder per person)", contactsBtn: "👥 Contacts", contactsTitle: "Contacts", contactsHelp: "Tap a person to see only what is theirs.",
+  contactsEmpty: "No contacts yet. Create the first one, for example your boss.", contactAdd: "➕ New contact", contactNew: "New contact", contactName: "Name",
+  contactNameReq: "Enter the name.", contactMax: "Limit of 60 contacts.", contactField: "Contact (optional)", contactNone: "None", contactNewOpt: "➕ New contact...",
+  contactOwesYou: "They owe you {v}", contactYouOwe: "You owe {v}", contactEven: "All settled",
+  contactBack: "‹ Back to contacts", contactYouOweLine: "You owe: {v}", contactOwesLine: "They owe you: {v}",
+  contactSecOwe: "What you must pay", contactSecOwed: "What they will pay you", contactSecDone: "Already settled", contactNothing: "Nothing pending.",
+  contactSettle: "🤝 Settle everything", contactSettleText: "Marks every pending expense of this person as paid and every income that was not received as received. Future-dated income keeps waiting.", contactSettleYes: "Yes, settle",
+  contactRename: "✏️ Rename contact", contactDelete: "🗑 Delete contact", contactDeleteText: "The contact is deleted, but the entries stay in the list, just without the contact.", contactDeleteYes: "Delete contact",
+  contactFuture: "This income is dated in the future; it stays pending until then."
+});
+Object.assign(I18N.es, {
+  v_contacts: "Contactos (una carpeta por persona)", contactsBtn: "👥 Contactos", contactsTitle: "Contactos", contactsHelp: "Toca una persona para ver solo lo suyo.",
+  contactsEmpty: "Aún no hay contactos. Crea el primero, por ejemplo tu jefe.", contactAdd: "➕ Nuevo contacto", contactNew: "Nuevo contacto", contactName: "Nombre",
+  contactNameReq: "Escribe el nombre.", contactMax: "Límite de 60 contactos.", contactField: "Contacto (opcional)", contactNone: "Ninguno", contactNewOpt: "➕ Nuevo contacto...",
+  contactOwesYou: "Te debe {v}", contactYouOwe: "Debes {v}", contactEven: "Todo al día",
+  contactBack: "‹ Volver a contactos", contactYouOweLine: "Debes: {v}", contactOwesLine: "Te debe: {v}",
+  contactSecOwe: "Lo que debes pagar", contactSecOwed: "Lo que te va a pagar", contactSecDone: "Ya resuelto", contactNothing: "Nada pendiente.",
+  contactSettle: "🤝 Saldar todo", contactSettleText: "Marca como pagado todo gasto pendiente de esta persona y como recibido todo ingreso no recibido. Los ingresos con fecha futura siguen esperando.", contactSettleYes: "Sí, saldar",
+  contactRename: "✏️ Renombrar contacto", contactDelete: "🗑 Eliminar contacto", contactDeleteText: "El contacto se borra, pero los movimientos siguen en la lista, solo sin el contacto.", contactDeleteYes: "Eliminar contacto",
+  contactFuture: "Este ingreso tiene fecha futura; sigue pendiente hasta entonces."
+});
 Object.assign(I18N.pt, { serScopeTitle: "Alterar o valor", serScopeText: "Esta compra é parcelada. Onde aplicar o novo valor? (parcelas já pagas não mudam)", serScopeNext: "Esta e as próximas parcelas", serScopeAll: "Todas as que faltam pagar", serScopeOne: "Só esta parcela" });
 Object.assign(I18N.en, { serScopeTitle: "Change the amount", serScopeText: "This purchase is in installments. Where should the new amount apply? (paid installments do not change)", serScopeNext: "This and the next installments", serScopeAll: "All unpaid installments", serScopeOne: "Only this installment" });
 Object.assign(I18N.es, { serScopeTitle: "Cambiar el valor", serScopeText: "Esta compra es en cuotas. ¿Dónde aplicar el nuevo valor? (las cuotas pagadas no cambian)", serScopeNext: "Esta y las próximas cuotas", serScopeAll: "Todas las que faltan pagar", serScopeOne: "Solo esta cuota" });
@@ -1892,6 +2146,7 @@ function endDrag() {
 
 /* ---------- BOTÃO DE EXPLICAÇÃO (ⓘ) AO LADO DE CADA FUNÇÃO ---------- */
 const INFO_PT = {
+  contacts: ["Contatos", "Uma pasta para cada pessoa com quem você tem contas, como o chefe.\n\n1) Crie o contato (na tela Contatos ou ao lançar uma conta).\n2) Ao lançar uma despesa ou entrada, escolha o contato.\n3) Toque na pessoa para ver só o que é dela: o que você deve, o que te devem e o saldo.\n\nEmprestou dinheiro? Lance a saída agora e uma entrada para quando ela devolver. Pegou emprestado? Lance a entrada agora e uma despesa para quando você devolver."],
   sched: ["Agendar pagamento", "Para quando você agenda o pagamento no seu banco.\n\n1) Toque na conta e escolha \"Agendar pagamento\".\n2) Informe o dia do débito e, se quiser, o banco.\n3) O valor sai da Carteira na hora e fica na caixinha \"Agendado\", lá embaixo.\n4) No dia do débito, a conta vira paga sozinha.\n\nPara desfazer, toque na conta e escolha \"Cancelar agendamento\"."],
   plan: ["Planejamento mensal", "Abre uma página só para o seu orçamento.\n\n1) Informe quanto você recebe por mês.\n2) Liste os gastos fixos que não dá para cortar (aluguel, luz, água, internet, mercado básico...). O app soma e mostra quanto sobra.\n3) Crie metas de gasto, como \"Lazer R$ 200\". Escolhendo uma categoria, ele acompanha quanto você já gastou neste mês.\n4) Veja a sugestão de quanto gastar em cada coisa, pensada para quem mora sozinho, e aplique se quiser.\n\nA sugestão é só uma estimativa para você ter uma noção."],
   income: ["Recebimento atrasado", "Toda entrada com data que já passou conta como recebida e soma na Carteira.\n\nSe o dinheiro ainda não chegou, toque na entrada e escolha \"Ainda não recebi\". Ela deixa de somar na Carteira, aparece como recebimento atrasado (em vermelho) e entra no aviso do topo.\n\nQuando o dinheiro chegar, toque nela e escolha \"Marcar como recebida\"."],
@@ -2048,6 +2303,8 @@ function wrapWithInfo(id, key, grow) {
   makeGroup($("lblProtect"), range("protectInfo", "shortcutButton"), "protect");
   makeGroup($("lblBackup"), range("exportButton", "backupInfo"), "backup");
   makeGroup($("lblSnap"), range("snapHelp", "wipeButton"), "snap");
+  makeGroup($("lblCardSet"), range("cardList", "cardSetInfo"), "cards");
+  makeGroup($("lblAbout"), range("aboutVersion", "contactButton"), "about");
 })();
 
 (function installViewToggle() {

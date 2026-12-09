@@ -8,8 +8,8 @@ const settings = { lang: "pt", mode: "light", color: "none", cardDay: 0, cardNex
 
 /* Itens da tela que a pessoa pode ligar e desligar (Configurações > Exibição). */
 const VIEW_KEYS = ["totalPay", "totalRemaining", "wallet", "cardTotal", "charts", "filters", "vaults", "scan",
-  "alertOverdue", "alertSoon", "alertBudget", "alertBackup", "compare", "yearly", "notes", "sort", "swipe", "overdueHighlight", "merge", "plan", "sched"];
-const VIEW_NEW = ["compare", "yearly", "notes", "sort", "swipe", "overdueHighlight", "merge", "plan", "sched"];
+  "alertOverdue", "alertSoon", "alertBudget", "alertBackup", "compare", "yearly", "notes", "sort", "swipe", "overdueHighlight", "merge", "plan", "sched", "contacts"];
+const VIEW_NEW = ["compare", "yearly", "notes", "sort", "swipe", "overdueHighlight", "merge", "plan", "sched", "contacts"];
 const MAX_CARDS = 10;
 
 /* Moeda: "auto" segue o idioma (como sempre foi); ou o usuário escolhe uma. */
@@ -1154,6 +1154,15 @@ function editTransaction(tx) {
     menu.append(noteLabel, noteInput);
   }
 
+  let contactSelect = null;
+  if (settings.view.contacts && priv.contacts.length) {
+    const contactLabel = document.createElement("label");
+    contactLabel.textContent = t("contactField");
+    contactSelect = document.createElement("select");
+    fillContactSelect(contactSelect, original.contact || "");
+    menu.append(contactLabel, contactSelect);
+  }
+
   let cardSelect = null;
   if (original.type === "card" && settings.cards.length > 1) {
     const cardLabel = document.createElement("label");
@@ -1181,6 +1190,7 @@ function editTransaction(tx) {
     const applyExtras = item => {
       if (newNote !== null) { if (newNote) item.note = newNote; else delete item.note; }
       if (newCard !== null && newCard !== cardOf(item).id) item.cardId = newCard;
+      if (contactSelect) { const c = contactSelect.value; if (c && c !== "__new") item.contact = c; else delete item.contact; }
     };
 
     if (!isSeries) {
@@ -1296,6 +1306,8 @@ document.getElementById("addButton").addEventListener("click", () => {
   document.getElementById("dueDate").value = dateString(new Date());
   document.getElementById("countField").hidden = true;
   fillCardSelect();
+  fillContactSelect(document.getElementById("contactSelect"), "");
+  document.getElementById("contactField").hidden = !(settings.view.contacts && priv.contacts.length);
   txOverlay.hidden = false;
 });
 
@@ -1328,7 +1340,8 @@ form.addEventListener("submit", event => {
   const category = type === "income" ? undefined : (document.getElementById("category").value || "geral");
   const cardId = (type === "card" && settings.cards.length > 1) ? document.getElementById("cardSelect").value : undefined;
   const note = settings.view.notes ? document.getElementById("note").value.trim().slice(0, 200) : "";
-  const extras = { ...(cardId ? { cardId } : {}), ...(note ? { note } : {}) };
+  const contactValue = settings.view.contacts ? (document.getElementById("contactSelect").value || "") : "";
+  const extras = { ...(cardId ? { cardId } : {}), ...(note ? { note } : {}), ...(contactValue && contactValue !== "__new" ? { contact: contactValue } : {}) };
 
   if (!description || amount <= 0 || !date) {
     alert(t("fillAll"));

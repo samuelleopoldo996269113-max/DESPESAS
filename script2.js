@@ -911,7 +911,7 @@ const MAX_VAULTS = 20;
 const RELOCK_MS = 60000;
 
 /* Dados novos (saldo inicial, orçamentos e cofres). As despesas continuam em "minhasDespesas". */
-const priv = { initialBalance: 0, budgets: {}, vaults: [], merges: [], plan: { income: 0, fixed: [], goals: [], autoOff: [] } };
+const priv = { initialBalance: 0, budgets: {}, vaults: [], merges: [], contacts: [], plan: { income: 0, fixed: [], goals: [], autoOff: [] } };
 
 Object.assign(I18N.pt, {
   searchPh: "Buscar pelo nome...", filters: "Filtros", filterAllCats: "Todas as categorias",
@@ -1061,7 +1061,12 @@ function normalizeText(text) {
 }
 
 function sanitizePriv(raw) {
-  const out = { initialBalance: 0, budgets: {}, vaults: [], merges: [], plan: { income: 0, fixed: [], goals: [], autoOff: [] } };
+  const out = { initialBalance: 0, budgets: {}, vaults: [], merges: [], contacts: [], plan: { income: 0, fixed: [], goals: [], autoOff: [] } };
+  if (raw && Array.isArray(raw.contacts)) {
+    raw.contacts.slice(0, 60).forEach(c => {
+      if (c && typeof c.name === "string" && c.name.trim()) out.contacts.push({ id: typeof c.id === "string" && c.id ? c.id : crypto.randomUUID(), name: c.name.trim().slice(0, 30) });
+    });
+  }
   if (!raw || typeof raw !== "object") return out;
 
   /* Planejamento mensal: renda, gastos fixos essenciais e metas de gasto */
@@ -1131,6 +1136,7 @@ function applyPriv(raw) {
   priv.budgets = p.budgets;
   priv.vaults = p.vaults;
   priv.merges = p.merges;
+  priv.contacts = p.contacts;
   priv.plan = p.plan;
 }
 

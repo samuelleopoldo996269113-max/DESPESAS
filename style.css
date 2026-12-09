@@ -675,6 +675,7 @@ body.hide-charts #charts,
 body.hide-filters .filterbar,
 body.hide-vaults #vaults,
 body.hide-plan #planBox,
+body.hide-contacts #contactsBox,
 body.hide-scan #scanButton,
 body.hide-alertOverdue #overdueAlert,
 body.hide-alertSoon #soonAlert,
@@ -811,3 +812,6 @@ body.dragging, body.dragging * { user-select: none; -webkit-user-select: none; }
 
 .resumo .f-sched[hidden] { display: none !important; }
 body.hide-sched .f-sched { display: none !important; }
+
+.plan-big { font-size: 18px; font-weight: 700; margin-bottom: 4px; }
+.plan-sub { margin: 14px 0 6px; font-size: 15px; }
