@@ -945,15 +945,30 @@ document.getElementById("wipeButton").addEventListener("click", openWipeModal);
 function dateDeletePlan(mode, day) {
   const inRange = date => mode === "day" ? date === day : mode === "before" ? date <= day : date >= day;
   const doomed = [];
+  const shifts = [];
   let keptRecurring = 0;
   transactions.forEach(tx => {
     const recurring = tx.repeat === "monthly";
     if (!inRange(tx.date)) return;
-    /* Contas que se repetem só somem se TODAS as ocorrências caírem no período (começam depois da data). */
-    if (recurring && mode !== "after") { keptRecurring++; return; }
-    doomed.push(tx);
+    if (!recurring) { doomed.push(tx); return; }
+    /* Conta que se repete: "tudo antes" só empurra o início dela para depois da data (o passado some, o futuro fica). */
+    if (mode === "before") {
+      const start = new Date(tx.date + "T12:00:00");
+      const step = tx.yearly ? 12 : 1;
+      let newDate = null;
+      for (let i = step; i <= 1200; i += step) {
+        const d = addMonths(start, i);
+        if (d.getDate() !== start.getDate()) continue;
+        if (dateString(d) > day) { newDate = dateString(d); break; }
+      }
+      if (newDate) { shifts.push({ tx, newDate }); return; }
+      keptRecurring++;
+      return;
+    }
+    if (mode === "after") { doomed.push(tx); return; }
+    keptRecurring++;
   });
-  return { doomed, keptRecurring };
+  return { doomed, shifts, keptRecurring };
 }
 
 function openDateDeleteModal() {
@@ -975,7 +990,7 @@ function openDateDeleteModal() {
   addModalButton(menu, t("ddContinue"), () => {
     if (!dateInput.value) { showError(t("ddNoDate")); return; }
     const plan = dateDeletePlan(mode.value, dateInput.value);
-    if (!plan.doomed.length) { showError(t("ddNothing")); return; }
+    if (!plan.doomed.length && !plan.shifts.length) { showError(plan.keptRecurring ? t("ddOnlyRecurring") : t("ddNothing")); return; }
     overlay.remove();
     confirmDateDelete(plan, mode.value, dateInput.value);
   });
@@ -985,6 +1000,7 @@ function openDateDeleteModal() {
 function confirmDateDelete(plan, mode, day) {
   const modeText = { before: t("ddBefore"), day: t("ddDay"), after: t("ddAfter") }[mode];
   let text = t("ddConfirmText").replace("{n}", plan.doomed.length).replace("{m}", modeText.toLowerCase()).replace("{d}", formatDate(day));
+  if (plan.shifts.length) text += "\n\n" + t("ddShifted").replace("{s}", plan.shifts.length);
   if (plan.keptRecurring) text += "\n\n" + t("ddKept").replace("{k}", plan.keptRecurring);
   const { overlay, menu } = showModal(t("ddConfirmTitle"), text);
   addModalButton(menu, t("ddYes"), async () => {
@@ -993,9 +1009,10 @@ function confirmDateDelete(plan, mode, day) {
     const before = JSON.stringify(transactions);
     const ids = new Set(plan.doomed.map(tx => tx.id));
     for (let i = transactions.length - 1; i >= 0; i--) if (ids.has(transactions[i].id)) transactions.splice(i, 1);
+    plan.shifts.forEach(s => { s.tx.date = s.newDate; });
     saveData();
     render();
-    showUndoToast(t("ddDone").replace("{n}", plan.doomed.length), () => {
+    showUndoToast(t("ddDone").replace("{n}", plan.doomed.length + plan.shifts.length), () => {
       transactions.length = 0;
       JSON.parse(before).forEach(item => transactions.push(item));
       saveData();
@@ -1577,6 +1594,7 @@ Object.assign(I18N.pt, {
   ddNoDate: "Escolha o dia.", ddNothing: "Não há lançamentos para apagar nesse período.",
   ddConfirmTitle: "Apagar lançamentos?", ddConfirmText: "Vão ser apagados {n} lançamento(s): {m} ({d}). Uma cópia interna é criada antes e dá para desfazer logo depois.",
   ddKept: "{k} conta(s) mensal(is) que começaram antes foram mantidas, porque continuam valendo depois. Para apagar uma delas, use a própria conta.",
+  ddShifted: "{s} conta(s) mensal(is)/anual(is) tiveram o passado apagado: elas continuam a partir do próximo vencimento depois dessa data.", ddOnlyRecurring: "Só existem contas que se repetem nesse período, e elas continuam valendo depois. Para apagar uma, use a própria conta.",
   ddYes: "Sim, apagar", ddDone: "{n} lançamento(s) apagado(s)."
 });
 Object.assign(I18N.en, {
@@ -1585,6 +1603,7 @@ Object.assign(I18N.en, {
   ddNoDate: "Pick the day.", ddNothing: "There are no entries to delete in that period.",
   ddConfirmTitle: "Delete entries?", ddConfirmText: "{n} entry(ies) will be deleted: {m} ({d}). An internal copy is created first and you can undo right after.",
   ddKept: "{k} monthly bill(s) that started earlier were kept, because they keep applying afterwards. To delete one, use the bill itself.",
+  ddShifted: "{s} recurring bill(s) had their past erased: they continue from the next due date after that day.", ddOnlyRecurring: "Only recurring bills exist in that period, and they keep applying afterwards. To delete one, use the bill itself.",
   ddYes: "Yes, delete", ddDone: "{n} entry(ies) deleted."
 });
 Object.assign(I18N.es, {
@@ -1593,6 +1612,7 @@ Object.assign(I18N.es, {
   ddNoDate: "Elige el día.", ddNothing: "No hay registros para borrar en ese período.",
   ddConfirmTitle: "¿Borrar registros?", ddConfirmText: "Se borrarán {n} registro(s): {m} ({d}). Se crea una copia interna antes y puedes deshacer enseguida.",
   ddKept: "{k} cuenta(s) mensual(es) que empezaron antes se mantuvieron, porque siguen valiendo después. Para borrar una, usa la propia cuenta.",
+  ddShifted: "{s} cuenta(s) recurrente(s) perdieron su pasado: continúan desde el próximo vencimiento después de ese día.", ddOnlyRecurring: "Solo hay cuentas recurrentes en ese período y siguen valiendo después. Para borrar una, usa la propia cuenta.",
   ddYes: "Sí, borrar", ddDone: "{n} registro(s) borrado(s)."
 });
 Object.assign(I18N.pt, {
