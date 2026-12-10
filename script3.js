@@ -1146,10 +1146,25 @@ const PLAN_QUICK = ["Aluguel", "Luz", "Água", "Internet", "Mercado", "Gás"];
 function planAutoItems() {
   const key = monthKey(currentDate);
   const off = priv.plan.autoOff || [];
-  return transactions
+  const monthly = transactions
     .filter(tx => tx.type === "expense" && tx.repeat === "monthly" && !tx.yearly)
-    .map(tx => ({ id: tx.id, name: tx.description, amount: amountForMonth(tx, key), on: !off.includes(tx.id) }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .map(tx => ({ id: tx.id, name: tx.description, amount: amountForMonth(tx, key), on: !off.includes(tx.id) }));
+  /* parcelas (ex.: terreno em 48x): entra a parcela do mês e quantas ainda faltam */
+  const bySeries = {};
+  transactions.filter(tx => tx.type === "expense" && tx.repeat === "installments" && tx.series).forEach(tx => {
+    (bySeries[tx.series] = bySeries[tx.series] || []).push(tx);
+  });
+  const inst = [];
+  Object.keys(bySeries).forEach(sid => {
+    const list = bySeries[sid].sort((a, b) => a.date.localeCompare(b.date));
+    const left = list.filter(tx => tx.date.slice(0, 7) >= key);
+    if (!left.length) return;
+    const cur = left.find(tx => tx.date.slice(0, 7) === key);
+    if (!cur) return; // sem parcela neste mês
+    const id = "ser:" + sid;
+    inst.push({ id, name: String(cur.description).replace(/\s*\(\d+\/\d+\)\s*$/, ""), amount: Number(cur.amount) || 0, on: !off.includes(id), rest: left.length });
+  });
+  return monthly.concat(inst).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /* Evita contar duas vezes: um gasto fixo do Planejamento com o mesmo nome de uma despesa mensal já lançada no 1° Passo. */
@@ -1312,7 +1327,7 @@ function renderPlanPage(box, overlay) {
     auto.forEach(item => {
       const row = planEl("div", null, "plan-row");
       row.style.opacity = item.on ? "1" : ".5";
-      row.append(planEl("span", (item.on ? "🔁 " : "⏸ ") + item.name), planEl("b", item.on ? money(item.amount) : t("planAutoOff")));
+      row.append(planEl("span", (item.on ? "🔁 " : "⏸ ") + item.name + (item.rest ? " · faltam " + item.rest + " parcela" + (item.rest > 1 ? "s" : "") : "")), planEl("b", item.on ? money(item.amount) : t("planAutoOff")));
       row.addEventListener("click", () => {
         const off = new Set(plan.autoOff || []);
         if (off.has(item.id)) off.delete(item.id); else off.add(item.id);
@@ -3159,7 +3174,7 @@ function openAuxWizard() {
   function listStep(kind, title, sub, quick, next, prev) {
     reset(title, sub);
     const have = kindItems(kind);
-    if (kind === "fix" && existingFix().length) menu.appendChild(planEl("p", "Já estão no seu 1° Passo (não precisa repetir): " + existingFix().map(x => x.name + " " + auxMoney(x.amount)).join(" · ")));
+    if (kind === "fix" && existingFix().length) menu.appendChild(planEl("p", "Já estão no seu 1° Passo (não precisa repetir): " + existingFix().map(x => x.name + " " + auxMoney(x.amount) + (x.rest ? " (faltam " + x.rest + " parcela" + (x.rest > 1 ? "s" : "") + ")" : "")).join(" · ")));
     have.forEach(it => {
       const row = planEl("div", null, "plan-row");
       row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0";
