@@ -3171,9 +3171,30 @@ function openAuxWizard() {
       const a = parseMoneyText(mine.value) || 0, b = other ? (parseMoneyText(other.value) || 0) : 0;
       if (a > 0) draft.income.push({ name: "Meu salário", amount: a });
       if (b > 0) draft.income.push({ name: "Salário do(a) parceiro(a)", amount: b });
-      draft.edit ? s7() : s4();
+      draft.edit ? s7() : (planAutoItems().length ? sConf() : s4());
     });
     addModalButton(menu, "◀ Voltar", s2, "cancel");
+  }
+  function sConf() {
+    const autos = planAutoItems();
+    reset("Confirme as despesas que você já lançou", "Estas já estão no seu 1° Passo e entram no seu mês sozinhas. Desmarque o que não é um gasto fixo seu.");
+    const checks = [];
+    autos.forEach(x => {
+      const row = document.createElement("label");
+      row.style.cssText = "display:flex;align-items:center;gap:10px;margin:6px 0;text-align:left";
+      const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = x.on; cb.style.cssText = "width:22px;height:22px;flex:none";
+      const sp = document.createElement("span");
+      sp.textContent = x.name + " · " + auxMoney(x.amount) + (x.rest ? " (faltam " + x.rest + " parcela" + (x.rest > 1 ? "s" : "") + ")" : "");
+      row.append(cb, sp); menu.appendChild(row); checks.push([x, cb]);
+    });
+    addModalButton(menu, "✅ Confirmar e continuar", () => {
+      const off = new Set(priv.plan.autoOff || []);
+      checks.forEach(([x, cb]) => { if (cb.checked) off.delete(x.id); else off.add(x.id); });
+      priv.plan.autoOff = [...off];
+      planSave();
+      draft.edit ? s7() : s4();
+    });
+    addModalButton(menu, "◀ Voltar", draft.edit ? sh : s3, "cancel");
   }
   const kindItems = k => draft.items.filter(i => i.kind === k);
   function listStep(kind, title, sub, quick, next, prev) {
@@ -3268,6 +3289,7 @@ function openAuxWizard() {
     addModalButton(menu, "📊 Ver resumo do mês", s7);
     addModalButton(menu, "🏠 Moradia e pessoas", s1);
     addModalButton(menu, "💵 Renda", s3);
+    if (planAutoItems().length) addModalButton(menu, "🧾 Despesas já lançadas", sConf);
     addModalButton(menu, "🎯 Atividades e hobbies", s4);
     addModalButton(menu, "🧾 Gastos fixos", s5);
     addModalButton(menu, "🛒 Valor do rancho", s6);
