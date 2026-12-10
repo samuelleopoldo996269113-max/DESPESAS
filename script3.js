@@ -3175,23 +3175,52 @@ function openAuxWizard() {
     });
     addModalButton(menu, "◀ Voltar", s2, "cancel");
   }
+  const guessCat = name => {
+    const n = planNorm(name);
+    const has = re => re.test(n);
+    if (has(/aluguel|condomin|terreno|casa|luz|energia|agua|gas|iptu|reforma/)) return "moradia";
+    if (has(/mercado|rancho|supermerc|feira|acougue|padaria|lanche|ifood|restaurante/)) return "alimentacao";
+    if (has(/moto|carro|gasolina|combustivel|seguro|uber|onibus|oleo|ipva|financiamento/)) return "transporte";
+    if (has(/academia|muaythai|jiujitsu|plano.*saude|farmacia|remedio|dentista|medico|psicolog/)) return "saude";
+    if (has(/faculdade|curso|escola|ingles|livro|mensalidade/)) return "educacao";
+    if (has(/internet|celular|telefone|netflix|spotify|assinatura|streaming|youtube|nuvem/)) return "servicos";
+    if (has(/cinema|jogo|game|viagem|bar|saida|lazer/)) return "lazer";
+    if (has(/cabelo|barba|salao|beleza/)) return "cuidados";
+    return "geral";
+  };
+  const txsOf = x => String(x.id).startsWith("ser:") ? transactions.filter(t0 => t0.series === String(x.id).slice(4)) : transactions.filter(t0 => t0.id === x.id);
   function sConf() {
     const autos = planAutoItems();
-    reset("Confirme as despesas que você já lançou", "Estas já estão no seu 1° Passo e entram no seu mês sozinhas. Desmarque o que não é um gasto fixo seu.");
-    const checks = [];
+    reset("Confirme as despesas que você já lançou", "Estas já estão no seu 1° Passo e entram no seu mês sozinhas. Desmarque o que não é um gasto fixo seu e confira a categoria: ela aparece nos gráficos.");
+    const rows = [];
     autos.forEach(x => {
-      const row = document.createElement("label");
-      row.style.cssText = "display:flex;align-items:center;gap:10px;margin:6px 0;text-align:left";
+      const first = txsOf(x)[0] || {};
+      const cur = CATEGORY_BY_KEY[first.category] && first.category !== "geral" ? first.category : guessCat(x.name);
+      const row = document.createElement("div");
+      row.style.cssText = "margin:8px 0;text-align:left";
+      const label = document.createElement("label");
+      label.style.cssText = "display:flex;align-items:center;gap:10px";
       const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = x.on; cb.style.cssText = "width:22px;height:22px;flex:none";
       const sp = document.createElement("span");
       sp.textContent = x.name + " · " + auxMoney(x.amount) + (x.rest ? " (faltam " + x.rest + " parcela" + (x.rest > 1 ? "s" : "") + ")" : "");
-      row.append(cb, sp); menu.appendChild(row); checks.push([x, cb]);
+      label.append(cb, sp);
+      const sel = document.createElement("select"); sel.style.cssText = "width:100%;margin-top:4px";
+      fillCategorySelect(sel, cur);
+      [...sel.options].filter(o => o.value === "__new__").forEach(o => o.remove());
+      sel.value = CATEGORY_BY_KEY[cur] ? cur : "geral";
+      row.append(label, sel); menu.appendChild(row);
+      rows.push([x, cb, sel]);
     });
     addModalButton(menu, "✅ Confirmar e continuar", () => {
       const off = new Set(priv.plan.autoOff || []);
-      checks.forEach(([x, cb]) => { if (cb.checked) off.delete(x.id); else off.add(x.id); });
+      let recat = 0;
+      rows.forEach(([x, cb, sel]) => {
+        if (cb.checked) off.delete(x.id); else off.add(x.id);
+        txsOf(x).forEach(t0 => { if (t0.category !== sel.value) { t0.category = sel.value; recat++; } });
+      });
       priv.plan.autoOff = [...off];
       planSave();
+      if (recat) { saveData(); render(); }
       draft.edit ? s7() : s4();
     });
     addModalButton(menu, "◀ Voltar", draft.edit ? sh : s3, "cancel");
