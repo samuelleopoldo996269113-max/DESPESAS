@@ -67,7 +67,7 @@ Object.assign(I18N.es, {
 const VIEW_GROUPS = [
   ["viewMain", ["totalPay", "totalRemaining", "wallet", "cardTotal", "charts", "filters", "vaults", "scan"]],
   ["viewAlerts", ["alertOverdue", "alertSoon", "alertBudget", "alertBackup"]],
-  ["viewExtras", ["steps", "compare", "yearly", "notes", "sort", "overdueHighlight", "merge", "plan", "sched", "contacts"]]
+  ["viewExtras", ["steps", "yreview", "compare", "yearly", "notes", "sort", "overdueHighlight", "merge", "plan", "sched", "contacts"]]
 ];
 
 function applyView() {
@@ -2720,6 +2720,10 @@ if (hasEnvelope()) {
 
 
 /* ---------- 1° / 2° / 3° PASSO: três telas deslizantes ---------- */
+Object.assign(I18N.pt, { v_yreview: "Atualização cadastral de fim de ano" });
+Object.assign(I18N.en, { v_yreview: "Year-end update" });
+Object.assign(I18N.es, { v_yreview: "Actualización de fin de año" });
+INFO_PT.yreview = ["Atualização cadastral", "Em dezembro e janeiro o app pergunta se você quer revisar os valores que costumam mudar com o ano novo: salário, contas fixas e despesas anuais. Você pode fazer agora, pedir para lembrar numa data ou dizer que não precisa. O valor novo vale a partir de janeiro e os meses passados não mudam."];
 Object.assign(I18N.pt, { v_steps: "Três telas (1°, 2° e 3° Passo)", step2Title: "2° Passo · Organizar", step3Title: "3° Passo · Guardar" });
 Object.assign(I18N.en, { v_steps: "Three screens (Step 1, 2, 3)", step2Title: "Step 2 · Organize", step3Title: "Step 3 · Save" });
 Object.assign(I18N.es, { v_steps: "Tres pantallas (Paso 1, 2, 3)", step2Title: "Paso 2 · Organizar", step3Title: "Paso 3 · Guardar" });
@@ -3151,4 +3155,120 @@ function openAuxWizard() {
   fill();
   const old = applyView;
   applyView = function () { old(); fill(); };
+})();
+
+
+/* ---------- ATUALIZAÇÃO CADASTRAL DE FIM DE ANO ---------- */
+function reviewTarget() {
+  const d = new Date();
+  return d.getMonth() >= 6 ? d.getFullYear() + 1 : d.getFullYear();
+}
+
+function reviewItems(target) {
+  const list = [];
+  const isInc = x => x.type === "income";
+  const recurring = transactions.filter(x => x && x.repeat === "monthly" && !x.series && x.type !== "card");
+  const keyOf = x => x.yearly ? target + "-" + String(x.date).slice(5, 7) : target + "-01";
+  recurring.filter(isInc).concat(recurring.filter(x => !isInc(x))).forEach(x => {
+    list.push({ kind: "tx", tx: x, name: x.description || "(sem nome)", value: amountForMonth(x, keyOf(x)), tag: isInc(x) ? "💵 Entrada" : (x.yearly ? "📅 Despesa anual" : "🧾 Despesa mensal") });
+  });
+  if (priv.plan.income > 0) list.push({ kind: "planIncome", name: "Renda do Planejamento", value: priv.plan.income, tag: "🧭 Planejamento" });
+  priv.plan.fixed.forEach(f => list.push({ kind: "planFixed", item: f, name: f.name, value: f.amount, tag: "🧭 Gasto fixo do Planejamento" }));
+  return list;
+}
+
+function openYearReview() {
+  if (document.querySelector(".action-overlay:not(#settingsOverlay)")) return;
+  const target = reviewTarget();
+  const items = reviewItems(target);
+  const { overlay, menu } = showModal("📋 Atualização de " + target);
+  let i = 0, changed = 0;
+
+  function finish() {
+    aux.reviewDone = target; delete aux.reviewSnooze; auxSave();
+    menu.innerHTML = "";
+    menu.appendChild(planEl("h2", "Atualização concluída"));
+    menu.appendChild(planEl("p", changed ? changed + " valor(es) atualizado(s) a partir de janeiro de " + target + ". Os meses passados continuam como estavam." : "Nenhum valor mudou."));
+    addModalButton(menu, "Fechar", () => overlay.remove());
+  }
+  function step() {
+    if (i >= items.length) return finish();
+    const it = items[i];
+    menu.innerHTML = "";
+    menu.appendChild(planEl("h2", it.name));
+    menu.appendChild(planEl("p", it.tag + " · item " + (i + 1) + " de " + items.length + " · valor atual " + auxMoney(it.value)));
+    const f = makeField(menu, "Valor a partir de janeiro de " + target, "text", moneyInputText(it.value), "0,00");
+    const chips = planEl("div", null, "plan-chips");
+    [3, 5, 8, 10].forEach(p => {
+      const c = document.createElement("button"); c.type = "button"; c.textContent = "+" + p + "%";
+      c.addEventListener("click", () => { f.value = moneyInputText(Math.round(it.value * (1 + p / 100) * 100) / 100); });
+      chips.appendChild(c);
+    });
+    menu.appendChild(chips);
+    const err = modalMessage(menu);
+    addModalButton(menu, "✅ Salvar e próximo", () => {
+      const v = parseMoneyText(f.value);
+      if (!(v > 0)) return err("Digite um valor maior que zero.");
+      if (Math.abs(v - it.value) > 0.004) {
+        if (it.kind === "tx") setMonthlyChange(it.tx, target + "-01", Math.round(v * 100) / 100);
+        else if (it.kind === "planIncome") priv.plan.income = Math.round(v * 100) / 100;
+        else it.item.amount = Math.round(v * 100) / 100;
+        changed++;
+        saveData(); render();
+      }
+      i++; step();
+    });
+    addModalButton(menu, "Manter igual", () => { i++; step(); }, "cancel");
+    addModalButton(menu, "Sair (continuar depois)", () => overlay.remove(), "cancel");
+  }
+  if (!items.length) {
+    menu.appendChild(planEl("p", "Não há salário nem contas fixas cadastrados para revisar."));
+    addModalButton(menu, "Fechar", () => overlay.remove());
+  } else {
+    try { makeSnapshot(); } catch {}
+    step();
+  }
+}
+
+function yearReviewPrompt() {
+  const target = reviewTarget();
+  const { overlay, menu } = showModal("📋 Atualização cadastral " + target, "Com a virada do ano, salário e contas costumam mudar. Quer revisar os valores agora?");
+  addModalButton(menu, "Fazer agora", () => { overlay.remove(); openYearReview(); });
+  addModalButton(menu, "Lembrar depois…", () => {
+    menu.innerHTML = "";
+    menu.appendChild(planEl("h2", "Lembrar em que dia?"));
+    const d = new Date(); d.setDate(d.getDate() + 7);
+    const f = makeField(menu, "Data", "date", dateString(d), "");
+    addModalButton(menu, "Combinado", () => { if (f.value) { aux.reviewSnooze = f.value; auxSave(); } overlay.remove(); });
+    addModalButton(menu, "Cancelar", () => overlay.remove(), "cancel");
+  });
+  addModalButton(menu, "Não preciso este ano", () => { aux.reviewDone = target; auxSave(); overlay.remove(); }, "cancel");
+}
+
+function checkYearReview() {
+  if (settings.view.yreview === false) return;
+  const d = new Date(), m = d.getMonth();
+  if (m !== 11 && m !== 0) return;
+  const target = reviewTarget();
+  if (aux.reviewDone === target) return;
+  if (aux.reviewSnooze && dateString(d) < aux.reviewSnooze) return;
+  if (!reviewItems(target).length) return;
+  if (document.querySelector(".action-overlay:not(#settingsOverlay)")) return;
+  const so = document.getElementById("settingsOverlay"); if (so && !so.hidden) return;
+  yearReviewPrompt();
+}
+
+(function setupYearReview() {
+  const body = document.querySelector("#step2 .step-body");
+  if (body) {
+    const sec = document.createElement("section");
+    sec.className = "vaults"; sec.id = "yreviewBox";
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "charts-toggle";
+    b.innerHTML = "<span>📋 Atualização do ano</span><span>&#8250;</span>";
+    b.addEventListener("click", openYearReview);
+    sec.appendChild(b);
+    body.appendChild(sec);
+  }
+  setTimeout(checkYearReview, 1800);
 })();

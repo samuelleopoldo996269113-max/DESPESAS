@@ -8,7 +8,7 @@ const settings = { lang: "pt", mode: "light", color: "none", cardDay: 0, cardNex
 
 /* Itens da tela que a pessoa pode ligar e desligar (Configurações > Exibição). */
 const VIEW_KEYS = ["totalPay", "totalRemaining", "wallet", "cardTotal", "charts", "filters", "vaults", "scan",
-  "alertOverdue", "alertSoon", "alertBudget", "alertBackup", "compare", "yearly", "notes", "sort", "swipe", "overdueHighlight", "merge", "plan", "sched", "contacts", "steps"];
+  "alertOverdue", "alertSoon", "alertBudget", "alertBackup", "compare", "yearly", "notes", "sort", "swipe", "overdueHighlight", "merge", "plan", "sched", "contacts", "steps", "yreview"];
 const VIEW_NEW = ["compare", "yearly", "notes", "sort", "swipe", "overdueHighlight", "merge", "plan", "sched", "contacts"];
 const MAX_CARDS = 10;
 
