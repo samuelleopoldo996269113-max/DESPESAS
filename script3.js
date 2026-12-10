@@ -2980,13 +2980,16 @@ function openRanchoPage() {
 }
 
 function renderRancho(box, overlay) {
-  const keep = overlay.scrollTop;
+  const keep = overlay ? overlay.scrollTop : 0;
   box.innerHTML = "";
   const r = aux.rancho;
   const head = planEl("div", null, "plan-head");
-  const close = planEl("button", "✕"); close.type = "button";
-  close.addEventListener("click", () => overlay.remove());
-  head.append(planEl("h2", "🛒 Rancho"), close);
+  head.appendChild(planEl("h2", "🛒 Lista de compras"));
+  if (overlay) {
+    const close = planEl("button", "✕"); close.type = "button";
+    close.addEventListener("click", () => overlay.remove());
+    head.appendChild(close);
+  }
   box.appendChild(head);
   box.appendChild(planEl("p", "Lista básica e barata para o mês, que cabe no valor que você define. Toque no preço para ajustar e no ✕ para tirar o que você não compra. No mercado, marque o que já pegou."));
 
@@ -3017,6 +3020,8 @@ function renderRancho(box, overlay) {
     const sum = planEl("div", null, "plan-card");
     sum.appendChild(planEl("div", "Total da lista", "plan-small"));
     sum.appendChild(planEl("div", auxMoney(total) + (r.budget ? " de " + auxMoney(r.budget) : ""), "plan-big"));
+    const got = r.items.filter(i => !i.cut && i.done), gotSum = got.reduce((a, i) => a + ranchoItemTotal(i), 0), all = r.items.filter(i => !i.cut);
+    sum.appendChild(planEl("div", "✅ Comprado: " + auxMoney(gotSum) + " (" + got.length + " de " + all.length + " itens) · falta " + auxMoney(Math.max(0, total - gotSum)), "plan-small"));
     if (r.budget) sum.appendChild(planEl("div", total <= r.budget ? "Sobram " + auxMoney(r.budget - total) : "Passou " + auxMoney(total - r.budget) + " do valor", "plan-small"));
     box.appendChild(sum);
 
@@ -3075,7 +3080,7 @@ function renderRancho(box, overlay) {
   const add = document.createElement("button"); add.type = "button"; add.textContent = "➕ Novo item";
   add.addEventListener("click", () => ranchoItemModal(null, box, overlay));
   box.appendChild(add);
-  overlay.scrollTop = keep;
+  if (overlay) overlay.scrollTop = keep;
 }
 
 function ranchoItemModal(item, box, overlay) {
@@ -3247,7 +3252,8 @@ function openAuxWizard() {
         planSave();
       }
       overlay.remove();
-      if (draft.budget > 0) openRanchoPage();
+      renderRanchoInline();
+      if (draft.budget > 0 && window.irPasso) irPasso(2);
     };
     addModalButton(menu, "✅ Salvar e passar para o Planejamento", () => done(true));
     addModalButton(menu, "Só guardar as respostas", () => done(false));
@@ -3285,8 +3291,13 @@ function openAuxWizard() {
     body.insertBefore(sec, body.firstChild);
     return sec;
   };
-  mkBox("ranchoBox", "ranchoBtn", openRanchoPage);
+  const inline = document.createElement("section");
+  inline.id = "ranchoInline"; inline.className = "rancho-inline plan-box";
+  inline.style.cssText = "margin:12px";
+  body.insertBefore(inline, body.firstChild);
   mkBox("auxBox", "auxBtn", openAuxWizard);
+  window.renderRanchoInline = () => { const el = document.getElementById("ranchoInline"); if (el) renderRancho(el, null); };
+  renderRanchoInline();
   const fill = () => document.querySelectorAll("[data-aux]").forEach(el => { el.textContent = t(el.dataset.aux); });
   fill();
   const old = applyView;
