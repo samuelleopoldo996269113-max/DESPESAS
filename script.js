@@ -1334,6 +1334,7 @@ form.addEventListener("submit", event => {
   const date = document.getElementById("dueDate").value;
   const repeatChoice = document.getElementById("repeat").value;
   const yearly = repeatChoice === "yearly";
+  const lenBefore = transactions.length;
   const repeat = yearly ? "monthly" : repeatChoice;
   const count = Number(document.getElementById("count").value);
   const category = type === "income" ? undefined : (document.getElementById("category").value || "geral");
@@ -1388,6 +1389,10 @@ form.addEventListener("submit", event => {
   txOverlay.hidden = true;
   currentDate = new Date(date + "T12:00:00");
   render();
+  if (yearly && type === "expense" && transactions.length > lenBefore && typeof offerYearlyVault === "function") {
+    const made = transactions[transactions.length - 1];
+    setTimeout(() => offerYearlyVault(made), 350);
+  }
 });
 
 document.getElementById("prevMonth").addEventListener("click", () => {

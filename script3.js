@@ -3271,3 +3271,27 @@ function checkYearReview() {
   }
   setTimeout(checkYearReview, 1800);
 })();
+
+
+/* ---------- DESPESA ANUAL: SUGERE GUARDAR POR MÊS E CRIA O COFRE ---------- */
+function offerYearlyVault(tx) {
+  if (!tx || !tx.yearly || document.querySelector(".action-overlay:not(#settingsOverlay)")) return;
+  const today = new Date(), md = String(tx.date).slice(5);
+  let due = String(tx.date);
+  if (due < dateString(today)) { let y = today.getFullYear(); due = y + "-" + md; if (due < dateString(today)) due = (y + 1) + "-" + md; }
+  const end = new Date(due + "T12:00:00");
+  const months = Math.max(1, (end.getFullYear() - today.getFullYear()) * 12 + end.getMonth() - today.getMonth());
+  const per = Math.ceil(tx.amount / months * 100) / 100;
+  const { overlay, menu } = showModal("💡 Guardar para pagar", tx.description + " vence em " + formatDate(due) + ": " + auxMoney(tx.amount) + ".");
+  menu.appendChild(planEl("h2", "Guarde " + auxMoney(per) + " por mês"));
+  menu.appendChild(planEl("p", "São " + months + " mês(es) até lá. Assim, quando chegar a data, o dinheiro já está separado."));
+  const exists = priv.vaults.some(v => v.name.toLowerCase() === String(tx.description).toLowerCase());
+  if (!exists && priv.vaults.length < MAX_VAULTS) {
+    addModalButton(menu, "🏦 Criar cofre para isso", () => {
+      priv.vaults.push({ id: crypto.randomUUID(), name: String(tx.description).slice(0, 30), emoji: "📅", target: tx.amount, date: due, moves: [] });
+      saveData(); render(); overlay.remove();
+      showUndoToast("Cofre criado no 3° Passo", () => { priv.vaults.pop(); saveData(); render(); });
+    });
+  }
+  addModalButton(menu, "Agora não", () => overlay.remove(), "cancel");
+}

@@ -1667,10 +1667,37 @@ function openVaultOptions(vault) {
   addModalButton(menu, t("cancel"), () => overlay.remove(), "cancel-action");
 }
 
+/* Quanto falta e quanto guardar por mês, depois de guardar "extra" agora. Os meses contam do atual (que recebe o depósito) até o do prazo. */
+function vaultMonthPlan(v, extra) {
+  const left = Math.max(0, v.target - vaultSaved(v) - (extra || 0));
+  if (!v.date) return { left, months: 0, per: 0 };
+  const end = new Date(v.date + "T12:00:00"), now = new Date();
+  if (isNaN(end.getTime())) return { left, months: 0, per: 0 };
+  const total = Math.max(1, (end.getFullYear() - now.getFullYear()) * 12 + end.getMonth() - now.getMonth());
+  const months = extra > 0 ? Math.max(0, total - 1) : total;
+  return { left, months, per: months > 0 ? left / months : 0 };
+}
+
 function openVaultMove(vault, sign) {
   if (document.querySelector(".action-overlay:not(#settingsOverlay)")) return;
   const { overlay, menu } = showModal(sign > 0 ? t("vaultDeposit") : t("vaultWithdraw"), vault.emoji + " " + vault.name);
-  const input = makeField(menu, t("vaultAmountPh"), "text", "", "0,00");
+  const plan0 = sign > 0 ? vaultMonthPlan(vault, 0) : null;
+  const input = makeField(menu, t("vaultAmountPh"), "text", plan0 && plan0.per > 0 ? moneyInputText(Math.ceil(plan0.per * 100) / 100) : "", "0,00");
+  let hint = null;
+  if (plan0) {
+    hint = document.createElement("p");
+    hint.className = "vault-hint";
+    menu.appendChild(hint);
+    const upd = () => {
+      const v = parseMoneyText(input.value) || 0;
+      const pl = vaultMonthPlan(vault, v);
+      if (pl.left <= 0) hint.textContent = "Meta alcançada!";
+      else if (pl.months <= 0) hint.textContent = "Depois de guardar " + money(v) + " ainda faltam " + money(pl.left) + ".";
+      else hint.textContent = "Sugestão deste mês: " + money(plan0.per) + ". Guardando " + money(v) + ", faltam " + money(pl.left) + " e o restante fica em " + money(pl.per) + " por mês, nos " + pl.months + " mês(es) que sobram.";
+    };
+    input.addEventListener("input", upd);
+    upd();
+  }
   const showError = modalMessage(menu);
 
   addModalButton(menu, t("save"), () => {
