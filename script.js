@@ -1009,6 +1009,10 @@ function transactionOptions(tx) {
       if (tx.type === "expense") {
         addModalButton(menu, t("payCardBtn"), () => { overlay.remove(); openPayWithCard(tx); });
       }
+      if (tx.type === "expense" && typeof openLendModal === "function") {
+        const orig = transactions.find(item => item.id === tx.originalId);
+        addModalButton(menu, orig && orig.lentAmt ? "🤝 Desfazer \"alguém me devolve\"" : "🤝 Alguém vai me devolver", () => { overlay.remove(); openLendModal(tx); });
+      }
     }
   }
 

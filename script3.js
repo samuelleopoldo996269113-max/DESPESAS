@@ -3493,3 +3493,58 @@ function offerYearlyVault(tx) {
   }
   addModalButton(menu, "Agora não", () => overlay.remove(), "cancel");
 }
+
+
+/* ---------- "ALGUÉM VAI ME DEVOLVER" (reembolso / dinheiro emprestado) ---------- */
+function openLendModal(tx) {
+  const orig = transactions.find(item => item.id === tx.originalId);
+  if (!orig || orig.type !== "expense") return;
+  if (document.querySelector(".action-overlay:not(#settingsOverlay)")) return;
+  if (orig.lentAmt) {
+    for (let i = transactions.length - 1; i >= 0; i--) if (transactions[i].refundOf === orig.id) transactions.splice(i, 1);
+    delete orig.lentAmt;
+    saveData(); render();
+    return;
+  }
+  const { overlay, menu } = showModal("🤝 Alguém vai me devolver", "Você paga, mas outra pessoa devolve. Essa parte não conta como gasto seu nos gráficos e nas metas, e fica como \"te devem\" na pasta da pessoa.");
+  const amountField = makeField(menu, "Quanto vão te devolver?", "text", moneyInputText(orig.amount), "0,00");
+  const sel = document.createElement("select");
+  sel.style.cssText = "width:100%;margin:6px 0";
+  const none = document.createElement("option"); none.value = ""; none.textContent = "Quem vai devolver?"; sel.appendChild(none);
+  priv.contacts.forEach(c => { const o = document.createElement("option"); o.value = c.id; o.textContent = "👤 " + c.name; sel.appendChild(o); });
+  const nw = document.createElement("option"); nw.value = "__new__"; nw.textContent = "➕ Outra pessoa…"; sel.appendChild(nw);
+  menu.appendChild(sel);
+  const nameField = makeField(menu, "Nome da pessoa", "text", "", "ex.: Mãe"); nameField.maxLength = 30;
+  nameField.parentNode.style.display = "none";
+  sel.addEventListener("change", () => { nameField.parentNode.style.display = sel.value === "__new__" ? "" : "none"; });
+  if (!priv.contacts.length) { sel.value = "__new__"; nameField.parentNode.style.display = ""; }
+  const err = modalMessage(menu);
+  addModalButton(menu, "Salvar", () => {
+    const v = parseMoneyText(amountField.value);
+    if (!(v > 0) || v > orig.amount + 0.001) return err("Digite um valor entre 0 e " + money(orig.amount) + ".");
+    let cid = sel.value;
+    if (cid === "__new__" || (!cid && nameField.value.trim())) {
+      const name = nameField.value.trim();
+      if (!name) return err("Digite o nome da pessoa.");
+      const found = priv.contacts.find(c => c.name.toLowerCase() === name.toLowerCase());
+      if (found) cid = found.id;
+      else {
+        if (priv.contacts.length >= 60) return err("Limite de pessoas atingido.");
+        cid = crypto.randomUUID(); priv.contacts.push({ id: cid, name });
+      }
+    }
+    if (!cid) return err("Escolha quem vai devolver.");
+    const monthly = orig.repeat === "monthly";
+    const inc = {
+      id: crypto.randomUUID(), type: "income", description: "Reembolso: " + String(orig.description).replace(/\s*\(\d+\/\d+\)\s*$/, ""),
+      amount: Math.round(v * 100) / 100, date: orig.date, repeat: monthly ? "monthly" : "none", paid: false,
+      category: orig.category || "geral", contact: cid, refundOf: orig.id
+    };
+    if (monthly) inc.notReceivedMonths = [...new Set([monthKey(new Date(orig.date + "T12:00:00")), monthKey(new Date())])]; else inc.notReceived = true;
+    if (orig.yearly) inc.yearly = true;
+    orig.lentAmt = Math.round(v * 100) / 100;
+    transactions.push(inc);
+    saveData(); render(); overlay.remove();
+  });
+  addModalButton(menu, t("cancel") || "Cancelar", () => overlay.remove(), "cancel");
+}

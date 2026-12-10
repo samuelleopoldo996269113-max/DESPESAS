@@ -115,7 +115,9 @@ function applyChartLabels() {
 
 /* Total gasto (despesas + cartão) de um mês qualquer, na mesma lógica da lista. */
 function monthSpendingItems(date) {
-  return getMonthTransactions(date).filter(tx => tx.type === "expense" || tx.type === "card");
+  /* a parte que alguém vai devolver (lentAmt) não é gasto seu: fica fora dos gráficos e das metas */
+  return getMonthTransactions(date).filter(tx => tx.type === "expense" || tx.type === "card")
+    .map(tx => (tx.lentAmt > 0 ? { ...tx, amount: Math.max(0, tx.amount - tx.lentAmt) } : tx));
 }
 
 function moneyShort(value) {
