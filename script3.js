@@ -2979,10 +2979,25 @@ function openRanchoPage() {
   renderRancho(box, overlay);
 }
 
+/* Toda semana nova (segunda-feira) a lista da semana é montada sozinha: frescos e essenciais, tudo desmarcado. */
+function ranchoWeekKey() {
+  const d = new Date(); d.setHours(12, 0, 0, 0);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return dateString(d);
+}
+function ranchoAutoWeek() {
+  const r = aux.rancho, key = ranchoWeekKey();
+  if (!r.items.length || r.weekOf === key) return;
+  const fresh = /frango|ovo|leite|banana|pao|carne|tomate|cebola|batata|peixe|fruta|iogurte|queijo|presunto|maca|laranja|cenoura/i;
+  r.items.forEach(i => { i.done = false; i.wk = !i.cut && (fresh.test(planNorm(i.name)) || i.prio === 1); });
+  r.weekOf = key; auxSave();
+}
+
 function renderRancho(box, overlay) {
   const keep = overlay ? overlay.scrollTop : 0;
   box.innerHTML = "";
   const r = aux.rancho;
+  ranchoAutoWeek();
   const head = planEl("div", null, "plan-head");
   head.appendChild(planEl("h2", "🛒 Lista de compras"));
   if (overlay) {
@@ -3015,7 +3030,7 @@ function renderRancho(box, overlay) {
   });
   box.appendChild(gen);
 
-  const week = r.view === "week";
+  const week = r.view !== "month";
   if (r.items.length) {
     const tog = document.createElement("div");
     tog.style.cssText = "display:flex;gap:8px;margin:10px 0";
@@ -3063,34 +3078,34 @@ function renderRancho(box, overlay) {
     };
     const row = (it) => {
       ranchoNorm(it);
-      const d = planEl("div", null, "plan-row");
-      d.style.cssText = "display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid rgba(120,130,150,.25)";
-      const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = !!it.done; cb.style.cssText = "width:22px;height:22px;flex:none";
-      cb.addEventListener("change", () => { it.done = cb.checked; auxSave(); renderRancho(box, overlay); });
-      const nm = planEl("span", it.name);
-      nm.style.cssText = "flex:1;min-width:0;font-weight:600;" + (it.done ? "text-decoration:line-through;opacity:.55;" : "");
-      const del = planEl("button", "✕"); del.type = "button"; del.setAttribute("aria-label", "Tirar da lista");
-      del.style.cssText = "width:auto;margin:0;padding:6px 10px;background:transparent;color:inherit;border:1px solid rgba(120,130,150,.5);flex:none";
-      del.addEventListener("click", () => ranchoRemove(it, box, overlay));
-      const line1 = document.createElement("div"); line1.style.cssText = "display:flex;align-items:center;gap:10px;width:100%";
-      line1.append(cb, nm, del);
+      /* mesmo formato das despesas do 1° Passo */
+      const d = document.createElement("div");
+      d.className = "tx expense" + (it.done ? " done" : "");
+      const left = document.createElement("div");
+      const nm = document.createElement("div"); nm.className = "tx-name"; nm.textContent = it.name;
+      const info = document.createElement("div"); info.className = "tx-date"; info.textContent = fmtN(it.n) + " " + it.unit + " · " + auxMoney(it.unitPrice) + " cada";
+      const st = document.createElement("div"); st.className = "status"; st.textContent = it.done ? "✅ Comprado" : (it.cut ? "Não coube no valor" : "Falta comprar");
+      const ctrl = document.createElement("div"); ctrl.style.cssText = "display:flex;align-items:center;gap:8px;margin-top:6px";
       const change = delta => {
         const step = ranchoStep(it.unit);
         const nn = Math.max(step, Math.round((it.n + delta * step) * 100) / 100);
         if (nn === it.n) return;
         it.n = nn; it.price = ranchoItemTotal(it); ranchoFit(r.items, r.budget); auxSave(); renderRancho(box, overlay);
       };
-      const line2 = document.createElement("div"); line2.style.cssText = "display:flex;align-items:center;gap:8px;width:100%;padding-left:32px";
-      const qty = planEl("span", fmtN(it.n) + " " + it.unit); qty.style.cssText = "min-width:64px;text-align:center";
-      const pr = planEl("button", auxMoney(it.price)); pr.type = "button";
-      pr.style.cssText = "width:auto;margin:0 0 0 auto;padding:6px 10px";
-      pr.addEventListener("click", () => ranchoItemModal(it, box, overlay));
-      const calBtn = smallBtn("📅", () => { it.wk = !it.wk; auxSave(); renderRancho(box, overlay); }, "Comprar esta semana");
-      calBtn.style.cssText += ";font-size:15px;" + (it.wk ? "" : "opacity:.4");
-      line2.append(smallBtn("−", () => change(-1), "Diminuir"), qty, smallBtn("+", () => change(1), "Aumentar"));
-      if (!week) line2.append(calBtn);
-      line2.append(pr);
-      d.append(line1, line2);
+      const stop = fn => e => { e.stopPropagation(); fn(); };
+      const mk = (txt, fn, label) => { const b0 = smallBtn(txt, () => {}, label); b0.onclick = null; b0.addEventListener("click", stop(fn)); return b0; };
+      ctrl.append(mk("−", () => change(-1), "Diminuir"), mk("+", () => change(1), "Aumentar"));
+      if (!week) {
+        const cal = mk("📅", () => { it.wk = !it.wk; auxSave(); renderRancho(box, overlay); }, "Comprar esta semana");
+        cal.style.cssText += ";font-size:15px;" + (it.wk ? "" : "opacity:.4");
+        ctrl.append(cal);
+      }
+      const more = mk("⋯", () => ranchoItemModal(it, box, overlay), "Editar");
+      ctrl.append(more);
+      left.append(nm, info, st, ctrl);
+      const value = document.createElement("div"); value.className = "tx-value"; value.textContent = "- " + auxMoney(it.price);
+      d.append(left, value);
+      d.addEventListener("click", () => { it.done = !it.done; auxSave(); renderRancho(box, overlay); });
       return d;
     };
     const inList = r.items.filter(i => !i.cut && (!week || i.wk)), cut = week ? [] : r.items.filter(i => i.cut);

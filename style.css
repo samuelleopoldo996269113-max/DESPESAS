@@ -827,3 +827,4 @@ body.steps-off .step-page, body.steps-off #stepDots { display: none !important; 
 .step-dot.on { background: var(--bar, #2a5bd7); transform: scale(1.3); }
 body.hide-footer #stepDots { bottom: 8px !important; }
 body.hide-yreview #yreviewBox { display: none !important; }
+.step-body { padding-bottom: 80px; }
