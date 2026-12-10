@@ -1152,9 +1152,22 @@ function planAutoItems() {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/* Evita contar duas vezes: um gasto fixo do Planejamento com o mesmo nome de uma despesa mensal já lançada no 1° Passo. */
+function planNorm(name) { return String(name || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, ""); }
+function planDupOf(item, autos) {
+  const a = planNorm(item.name);
+  if (a.length < 3) return null;
+  return (autos || planAutoItems()).find(x => {
+    if (!x.on) return false;
+    const b = planNorm(x.name);
+    return b && (a === b || (Math.min(a.length, b.length) >= 4 && (a.includes(b) || b.includes(a))));
+  }) || null;
+}
+
 function planTotals() {
   const plan = priv.plan;
-  const fixed = plan.fixed.reduce((sum, x) => sum + x.amount, 0) + planAutoItems().filter(x => x.on).reduce((sum, x) => sum + x.amount, 0);
+  const autos = planAutoItems();
+  const fixed = plan.fixed.filter(x => !planDupOf(x, autos)).reduce((sum, x) => sum + x.amount, 0) + planAutoItems().filter(x => x.on).reduce((sum, x) => sum + x.amount, 0);
   const goals = plan.goals.reduce((sum, x) => sum + x.amount, 0);
   const left = plan.income - fixed;
   return { income: plan.income, fixed, goals, left, free: left - goals };
@@ -1282,9 +1295,14 @@ function renderPlanPage(box, overlay) {
   box.appendChild(planEl("h3", t("planFixed")));
   box.appendChild(planEl("p", t("planFixedHelp")));
   if (!plan.fixed.length) box.appendChild(planEl("div", t("planFixedNone"), "plan-small"));
+  const autosNow = planAutoItems();
   plan.fixed.forEach(item => {
     const row = planEl("div", null, "plan-row");
-    row.append(planEl("span", item.name), planEl("b", money(item.amount)));
+    const dup = planDupOf(item, autosNow);
+    if (dup) {
+      row.style.opacity = ".55";
+      row.append(planEl("span", item.name + " (já contado em Minhas despesas)"), planEl("b", "—"));
+    } else row.append(planEl("span", item.name), planEl("b", money(item.amount)));
     row.addEventListener("click", () => planItemModal("fixed", item, box, overlay));
     box.appendChild(row);
   });
@@ -3083,6 +3101,12 @@ function openAuxWizard() {
   if (document.querySelector(".action-overlay:not(#settingsOverlay)")) return;
   const { overlay, menu } = showModal("🤝 Auxiliar financeiro");
   const draft = { house: aux.house || "", people: aux.people || 1, meals: aux.meals || 2, income: aux.income.map(x => ({ ...x })), items: aux.items.map(x => ({ ...x })), budget: aux.rancho.budget || 0 };
+  if (!draft.income.length) {
+    const key = monthKey(new Date());
+    draft.income = transactions.filter(x => x && x.type === "income" && x.repeat === "monthly" && !x.series).slice(0, 2)
+      .map(x => ({ name: x.description || "Entrada", amount: amountForMonth(x, key) })).filter(x => x.amount > 0);
+  }
+  const existingFix = () => planAutoItems().filter(x => x.on);
   const reset = (title, sub) => {
     menu.innerHTML = "";
     menu.appendChild(planEl("h2", title));
@@ -3120,6 +3144,7 @@ function openAuxWizard() {
   function listStep(kind, title, sub, quick, next, prev) {
     reset(title, sub);
     const have = kindItems(kind);
+    if (kind === "fix" && existingFix().length) menu.appendChild(planEl("p", "Já estão no seu 1° Passo (não precisa repetir): " + existingFix().map(x => x.name + " " + auxMoney(x.amount)).join(" · ")));
     have.forEach(it => {
       const row = planEl("div", null, "plan-row");
       row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0";
@@ -3139,6 +3164,8 @@ function openAuxWizard() {
     addModalButton(menu, "➕ Adicionar", () => {
       const name = n.value.trim(), amount = parseMoneyText(v.value);
       if (!name || !(amount > 0)) return err("Preencha o nome e o valor.");
+      if (planDupOf({ name })) return err("\"" + name + "\" já está nas suas despesas mensais do 1° Passo. Não precisa repetir.");
+      if (draft.items.some(i => planNorm(i.name) === planNorm(name))) return err("Esse item já foi adicionado.");
       draft.items.push({ name, amount, kind }); listStep(kind, title, sub, quick, next, prev);
     });
     addModalButton(menu, have.length ? "Pronto, continuar" : "Não tenho, continuar", next);
@@ -3166,7 +3193,7 @@ function openAuxWizard() {
   }
   function s7() {
     const inc = draft.income.reduce((s, x) => s + x.amount, 0);
-    const act = kindItems("act").reduce((s, x) => s + x.amount, 0), fix = kindItems("fix").reduce((s, x) => s + x.amount, 0);
+    const act = kindItems("act").filter(x => !planDupOf(x)).reduce((s, x) => s + x.amount, 0), fix = kindItems("fix").filter(x => !planDupOf(x)).reduce((s, x) => s + x.amount, 0) + existingFix().reduce((s, x) => s + x.amount, 0);
     const left = inc - act - fix - draft.budget;
     reset("Seu mês em resumo");
     [["Renda", inc], ["Gastos fixos", -fix], ["Atividades", -act], ["Rancho", -draft.budget]].forEach(([l, v]) => {
@@ -3182,7 +3209,7 @@ function openAuxWizard() {
       if (apply) {
         if (inc > 0) priv.plan.income = Math.round(inc * 100) / 100;
         const names = new Set(priv.plan.fixed.map(x => x.name.toLowerCase()));
-        const add = (name, amount) => { if (amount > 0 && !names.has(name.toLowerCase()) && priv.plan.fixed.length < 40) { priv.plan.fixed.push({ id: crypto.randomUUID(), name, amount }); names.add(name.toLowerCase()); } };
+        const add = (name, amount) => { if (amount > 0 && !planDupOf({ name }) && !names.has(name.toLowerCase()) && priv.plan.fixed.length < 40) { priv.plan.fixed.push({ id: crypto.randomUUID(), name, amount }); names.add(name.toLowerCase()); } };
         draft.items.forEach(i => add(i.name, i.amount));
         add("Rancho", draft.budget);
         planSave();
@@ -3196,7 +3223,7 @@ function openAuxWizard() {
   }
   function sh() {
     const inc = draft.income.reduce((a, x) => a + x.amount, 0);
-    const act = kindItems("act").reduce((a, x) => a + x.amount, 0), fix = kindItems("fix").reduce((a, x) => a + x.amount, 0);
+    const act = kindItems("act").filter(x => !planDupOf(x)).reduce((a, x) => a + x.amount, 0), fix = kindItems("fix").filter(x => !planDupOf(x)).reduce((a, x) => a + x.amount, 0) + existingFix().reduce((a, x) => a + x.amount, 0);
     reset("🤝 Seu cadastro", "Você já respondeu. Quer corrigir alguma coisa? Escolha o que mudar; o resto fica como está.");
     menu.appendChild(planEl("p", draft.people + " pessoa(s) · renda " + auxMoney(inc) + " · fixos " + auxMoney(fix) + " · atividades " + auxMoney(act) + " · rancho " + auxMoney(draft.budget)));
     draft.edit = true;
