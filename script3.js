@@ -3198,13 +3198,12 @@ function openYearReview() {
     menu.appendChild(planEl("h2", it.name));
     menu.appendChild(planEl("p", it.tag + " · item " + (i + 1) + " de " + items.length + " · valor atual " + auxMoney(it.value)));
     const f = makeField(menu, "Valor a partir de janeiro de " + target, "text", moneyInputText(it.value), "0,00");
-    const chips = planEl("div", null, "plan-chips");
-    [3, 5, 8, 10].forEach(p => {
-      const c = document.createElement("button"); c.type = "button"; c.textContent = "+" + p + "%";
-      c.addEventListener("click", () => { f.value = moneyInputText(Math.round(it.value * (1 + p / 100) * 100) / 100); });
-      chips.appendChild(c);
+    const pc = makeField(menu, "Ou digite o aumento em % (opcional)", "text", "", "ex.: 4,5");
+    pc.inputMode = "decimal";
+    pc.addEventListener("input", () => {
+      const p = parseFloat(String(pc.value).replace(",", "."));
+      if (isFinite(p)) f.value = moneyInputText(Math.round(it.value * (1 + p / 100) * 100) / 100);
     });
-    menu.appendChild(chips);
     const err = modalMessage(menu);
     addModalButton(menu, "✅ Salvar e próximo", () => {
       const v = parseMoneyText(f.value);
