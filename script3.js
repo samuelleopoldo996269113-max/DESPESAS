@@ -3096,6 +3096,21 @@ function ranchoItemModal(item, box, overlay) {
   addModalButton(menu, t("cancel") || "Cancelar", () => ov.remove(), "cancel");
 }
 
+/* Gastos de mercado/comida que a pessoa já lançou no 1° Passo neste mês (não entram de novo no rancho). */
+const MARKET_RE = /mercado|rancho|supermerc|feira|açougue|acougue|padaria|hortifruti|atacad/i;
+function marketLaunched() {
+  let sum = 0;
+  try {
+    getMonthTransactions(new Date()).forEach(x => {
+      if (x.type === "expense" && (x.category === "alimentacao" || MARKET_RE.test(x.description || ""))) sum += Number(x.amount) || 0;
+    });
+  } catch {}
+  return Math.round(sum * 100) / 100;
+}
+function marketRecurring() {
+  return planAutoItems().filter(x => x.on && MARKET_RE.test(x.name)).reduce((a, x) => a + x.amount, 0);
+}
+
 /* ----- entrevista ----- */
 function openAuxWizard() {
   if (document.querySelector(".action-overlay:not(#settingsOverlay)")) return;
@@ -3186,6 +3201,8 @@ function openAuxWizard() {
     const low = Math.round(sug * 0.8 / 10) * 10, high = Math.round(sug * 1.25 / 10) * 10;
     reset("Sugestão para o rancho", draft.people + " pessoa(s) × " + draft.meals + " refeição(ões) por dia × " + days + " dias, a cerca de " + auxMoney(per) + " por refeição.");
     menu.appendChild(planEl("h2", "Em média " + auxMoney(sug) + " por mês"));
+    const already = marketLaunched();
+    if (already > 0) menu.appendChild(planEl("p", "Você já lançou " + auxMoney(already) + " de mercado/comida neste mês no 1° Passo. Esse valor já conta: do total sugerido, ainda faltam " + auxMoney(Math.max(0, sug - already)) + "."));
     menu.appendChild(planEl("p", "Apertado: " + auxMoney(low) + " · Confortável: " + auxMoney(high) + ". É só uma média; você pode ajustar abaixo."));
     const f = makeField(menu, "Rancho do mês", "text", moneyInputText(draft.budget && draft.budgetFrom === "user" ? draft.budget : sug), "0,00");
     addModalButton(menu, "Ver meu resumo", () => { draft.budget = Math.max(0, parseMoneyText(f.value) || 0); draft.budgetFrom = "user"; s7(); });
@@ -3211,7 +3228,7 @@ function openAuxWizard() {
         const names = new Set(priv.plan.fixed.map(x => x.name.toLowerCase()));
         const add = (name, amount) => { if (amount > 0 && !planDupOf({ name }) && !names.has(name.toLowerCase()) && priv.plan.fixed.length < 40) { priv.plan.fixed.push({ id: crypto.randomUUID(), name, amount }); names.add(name.toLowerCase()); } };
         draft.items.forEach(i => add(i.name, i.amount));
-        add("Rancho", draft.budget);
+        add("Rancho", Math.max(0, draft.budget - marketRecurring()));
         planSave();
       }
       overlay.remove();
