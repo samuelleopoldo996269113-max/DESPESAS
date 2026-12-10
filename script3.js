@@ -2849,35 +2849,73 @@ const auxMoney = v => money(Number(v) || 0);
 
 /* Itens básicos do rancho (para 1 pessoa por mês). prio 1 = essencial, maior número = corta primeiro. */
 const RANCHO_BASE = [
-  ["Arroz", "5 kg", 30, 1, true], ["Feijão", "2 kg", 14, 1, true], ["Ovos", "30 un", 24, 1, true],
-  ["Óleo", "1 un", 7, 1, false], ["Sal", "1 kg", 3, 1, false], ["Frango", "3 kg", 36, 1, true],
-  ["Macarrão", "2 kg", 12, 2, true], ["Batata", "3 kg", 15, 2, true], ["Cebola", "1 kg", 6, 2, false],
-  ["Tomate", "2 kg", 14, 2, false], ["Alho", "200 g", 6, 2, false], ["Café", "500 g", 20, 2, false],
-  ["Açúcar", "2 kg", 10, 2, false], ["Leite", "6 L", 36, 2, true], ["Banana", "4 kg", 20, 2, true],
-  ["Carne moída", "2 kg", 50, 2, true], ["Papel higiênico", "12 rolos", 18, 2, false],
-  ["Sabão em pó", "1 un", 12, 2, false], ["Detergente", "2 un", 6, 2, false],
-  ["Pão de forma", "2 un", 18, 3, true], ["Molho de tomate", "4 un", 8, 3, false], ["Sardinha em lata", "4 un", 24, 3, false],
-  ["Margarina", "1 un", 8, 3, false], ["Sabonete", "4 un", 8, 3, false]
+  // [nome, quantidade, unidade, preço total estimado, prioridade, cresce com o número de pessoas?]
+  ["Arroz", 5, "kg", 30, 1, true], ["Feijão", 2, "kg", 14, 1, true], ["Ovos", 30, "un", 24, 1, true],
+  ["Óleo", 1, "un", 7, 1, false], ["Sal", 1, "kg", 3, 1, false], ["Frango", 3, "kg", 36, 1, true],
+  ["Macarrão", 2, "kg", 12, 2, true], ["Batata", 3, "kg", 15, 2, true], ["Cebola", 1, "kg", 6, 2, false],
+  ["Tomate", 2, "kg", 14, 2, false], ["Alho", 200, "g", 6, 2, false],
+  ["Café (pó)", 500, "g", 20, 2, false], ["Filtro de café", 1, "un", 8, 2, false], ["Açúcar", 2, "kg", 10, 2, false],
+  ["Leite", 6, "L", 36, 2, true], ["Banana", 4, "kg", 20, 2, true], ["Carne moída", 2, "kg", 50, 2, true],
+  ["Papel higiênico", 12, "un", 18, 2, false], ["Sabão em pó", 1, "un", 12, 2, false], ["Detergente", 2, "un", 6, 2, false],
+  ["Esponja de louça", 2, "un", 4, 2, false], ["Saco de lixo", 1, "un", 8, 2, false], ["Água sanitária", 1, "un", 6, 2, false],
+  ["Pasta de dente", 2, "un", 8, 2, false], ["Shampoo", 1, "un", 12, 2, false], ["Desodorante", 1, "un", 14, 2, false],
+  ["Sabonete", 4, "un", 8, 3, false], ["Pão de forma", 2, "un", 18, 3, true], ["Molho de tomate", 4, "un", 8, 3, false],
+  ["Biscoito", 3, "un", 12, 3, false]
 ];
+
+/* Sugestões opcionais (nem todo mundo come/usa): aparecem como atalhos ao adicionar um item. [nome, qtd, unidade, preço de cada unidade] */
+const RANCHO_OPTIONAL = [
+  ["Sardinha em lata", 4, "un", 6], ["Atum em lata", 2, "un", 9], ["Margarina", 1, "un", 8], ["Linguiça", 1, "kg", 24], ["Salsicha", 1, "kg", 14],
+  ["Presunto", 300, "g", 0.04], ["Queijo", 300, "g", 0.06], ["Iogurte", 4, "un", 4], ["Refrigerante", 2, "un", 8], ["Suco", 2, "un", 7],
+  ["Maçã", 2, "kg", 9], ["Laranja", 3, "kg", 5], ["Cenoura", 1, "kg", 6], ["Farinha de trigo", 1, "kg", 6], ["Fubá", 1, "kg", 5],
+  ["Cuscuz", 2, "un", 3], ["Peixe", 1, "kg", 30], ["Água mineral", 12, "un", 3], ["Amaciante", 1, "un", 12], ["Sabão em barra", 5, "un", 2]
+];
+
+const ranchoItemTotal = it => Math.round((Number(it.n) || 0) * (Number(it.unitPrice) || 0) * 100) / 100;
+const ranchoStep = unit => (String(unit).toLowerCase() === "g" ? 100 : 1);
+
+/* Itens antigos (quantidade em texto, ex.: "5 kg") viram número + unidade + preço por unidade. */
+function ranchoNorm(it) {
+  if (typeof it.n === "number" && typeof it.unitPrice === "number") { it.price = ranchoItemTotal(it); return it; }
+  const m = String(it.qty || "").match(/^\s*(\d+(?:[.,]\d+)?)\s*(.*)$/);
+  const n = m ? parseFloat(m[1].replace(",", ".")) : 1;
+  it.n = n > 0 ? n : 1;
+  it.unit = m ? (m[2].trim().replace(/^rolos?$/i, "un") || "un") : (String(it.qty || "").trim() || "un");
+  it.unitPrice = Math.round((Number(it.price) || 0) / it.n * 100) / 100;
+  it.price = ranchoItemTotal(it);
+  return it;
+}
+aux.rancho.items.forEach(ranchoNorm);
+
+function ranchoMake(row, i, p) {
+  const [name, n, unit, price, prio, scale] = row;
+  const q = scale ? Math.round(n * p * 10) / 10 : n;
+  const it = { id: "r" + i + "-" + Date.now().toString(36), name, n: q, unit, unitPrice: Math.round(price / n * 100) / 100, prio, done: false, cut: false };
+  it.price = ranchoItemTotal(it);
+  return it;
+}
 
 function ranchoGenerate(budget, people) {
   const gone = new Set((aux.rancho.removed || []).map(x => x.toLowerCase()));
   const p = Math.max(1, Math.min(10, Number(people) || 1));
-  let list = RANCHO_BASE.map(([name, qty, price, prio, scale], i) => ({
-    id: "r" + i + "-" + Date.now().toString(36), name, qty: scale && p > 1 ? qty.replace(/^\d+([.,]\d+)?/, n => String(Math.round(parseFloat(n.replace(",", ".")) * p * 10) / 10).replace(".", ",")) : qty,
-    price: Math.round(price * (scale ? p : 1) * 100) / 100, prio, done: false, cut: false
-  }));
-  list = list.filter(it => !gone.has(it.name.toLowerCase()));
+  let list = RANCHO_BASE.map((row, i) => ranchoMake(row, i, p)).filter(it => !gone.has(it.name.toLowerCase()));
   list.sort((a, b) => a.prio - b.prio);
   ranchoFit(list, budget);
   return list;
+}
+
+/* Itens básicos que ainda não estão na lista (e que você não tirou de propósito). */
+function ranchoMissing() {
+  const have = new Set(aux.rancho.items.map(i => i.name.toLowerCase())), gone = new Set((aux.rancho.removed || []).map(x => x.toLowerCase()));
+  return RANCHO_BASE.map((row, i) => ranchoMake(row, i, aux.people || 1)).filter(it => !have.has(it.name.toLowerCase()) && !gone.has(it.name.toLowerCase()));
 }
 
 /* Reencaixa no valor: o que couber fica na lista, o resto vai para "não coube" (por prioridade). */
 function ranchoFit(list, budget) {
   let sum = 0;
   [...list].sort((a, b) => a.prio - b.prio).forEach(it => {
-    if (!(budget > 0) || sum + (Number(it.price) || 0) <= budget) { sum += Number(it.price) || 0; it.cut = false; } else it.cut = true;
+    const pr = ranchoItemTotal(it); it.price = pr;
+    if (!(budget > 0) || sum + pr <= budget) { sum += pr; it.cut = false; } else it.cut = true;
   });
 }
 
@@ -2895,7 +2933,7 @@ function ranchoRemove(it, box, overlay) {
     auxSave(); renderRancho(box, overlay);
   });
 }
-const ranchoTotal = () => aux.rancho.items.filter(i => !i.cut).reduce((s, i) => s + (Number(i.price) || 0), 0);
+const ranchoTotal = () => aux.rancho.items.filter(i => !i.cut).reduce((s, i) => s + ranchoItemTotal(i), 0);
 
 function openRanchoPage() {
   if (document.querySelector(".rancho-page")) return;
@@ -2949,20 +2987,39 @@ function renderRancho(box, overlay) {
     if (r.budget) sum.appendChild(planEl("div", total <= r.budget ? "Sobram " + auxMoney(r.budget - total) : "Passou " + auxMoney(total - r.budget) + " do valor", "plan-small"));
     box.appendChild(sum);
 
+    const fmtN = n => String(Math.round(n * 10) / 10).replace(".", ",");
+    const smallBtn = (txt, fn, label) => {
+      const b = planEl("button", txt); b.type = "button"; b.setAttribute("aria-label", label);
+      b.style.cssText = "width:34px;height:34px;margin:0;padding:0;font-size:20px;line-height:1;flex:none";
+      b.addEventListener("click", fn);
+      return b;
+    };
     const row = (it) => {
+      ranchoNorm(it);
       const d = planEl("div", null, "plan-row");
+      d.style.cssText = "display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid rgba(120,130,150,.25)";
       const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = !!it.done; cb.style.cssText = "width:22px;height:22px;flex:none";
       cb.addEventListener("change", () => { it.done = cb.checked; auxSave(); renderRancho(box, overlay); });
-      const nm = planEl("span", it.name + " · " + it.qty);
-      nm.style.cssText = "flex:1;margin:0 10px;" + (it.done ? "text-decoration:line-through;opacity:.55;" : "");
-      const pr = planEl("button", auxMoney(it.price)); pr.type = "button";
-      pr.style.cssText = "width:auto;margin:0;padding:6px 10px";
-      pr.addEventListener("click", () => ranchoItemModal(it, box, overlay));
-      d.style.cssText = "display:flex;align-items:center;";
+      const nm = planEl("span", it.name);
+      nm.style.cssText = "flex:1;min-width:0;font-weight:600;" + (it.done ? "text-decoration:line-through;opacity:.55;" : "");
       const del = planEl("button", "✕"); del.type = "button"; del.setAttribute("aria-label", "Tirar da lista");
-      del.style.cssText = "width:auto;margin:0 0 0 6px;padding:6px 10px;background:transparent;color:inherit;border:1px solid rgba(120,130,150,.5)";
+      del.style.cssText = "width:auto;margin:0;padding:6px 10px;background:transparent;color:inherit;border:1px solid rgba(120,130,150,.5);flex:none";
       del.addEventListener("click", () => ranchoRemove(it, box, overlay));
-      d.append(cb, nm, pr, del);
+      const line1 = document.createElement("div"); line1.style.cssText = "display:flex;align-items:center;gap:10px;width:100%";
+      line1.append(cb, nm, del);
+      const change = delta => {
+        const step = ranchoStep(it.unit);
+        const nn = Math.max(step, Math.round((it.n + delta * step) * 100) / 100);
+        if (nn === it.n) return;
+        it.n = nn; it.price = ranchoItemTotal(it); ranchoFit(r.items, r.budget); auxSave(); renderRancho(box, overlay);
+      };
+      const line2 = document.createElement("div"); line2.style.cssText = "display:flex;align-items:center;gap:8px;width:100%;padding-left:32px";
+      const qty = planEl("span", fmtN(it.n) + " " + it.unit); qty.style.cssText = "min-width:64px;text-align:center";
+      const pr = planEl("button", auxMoney(it.price)); pr.type = "button";
+      pr.style.cssText = "width:auto;margin:0 0 0 auto;padding:6px 10px";
+      pr.addEventListener("click", () => ranchoItemModal(it, box, overlay));
+      line2.append(smallBtn("−", () => change(-1), "Diminuir"), qty, smallBtn("+", () => change(1), "Aumentar"), pr);
+      d.append(line1, line2);
       return d;
     };
     const inList = r.items.filter(i => !i.cut), cut = r.items.filter(i => i.cut);
@@ -2977,6 +3034,11 @@ function renderRancho(box, overlay) {
       box.appendChild(clr);
     }
   }
+  if (r.items.length && ranchoMissing().length) {
+    const comp = document.createElement("button"); comp.type = "button"; comp.textContent = "🧩 Completar com itens básicos que faltam";
+    comp.addEventListener("click", () => { r.items.push(...ranchoMissing()); ranchoFit(r.items, r.budget); auxSave(); renderRancho(box, overlay); });
+    box.appendChild(comp);
+  }
   const add = document.createElement("button"); add.type = "button"; add.textContent = "➕ Novo item";
   add.addEventListener("click", () => ranchoItemModal(null, box, overlay));
   box.appendChild(add);
@@ -2985,16 +3047,31 @@ function renderRancho(box, overlay) {
 
 function ranchoItemModal(item, box, overlay) {
   const { overlay: ov, menu } = showModal(item ? "Editar item" : "Novo item");
+  if (item) ranchoNorm(item);
+  let chipBox = null;
+  if (!item) { chipBox = planEl("div", null, "plan-chips"); menu.appendChild(chipBox); }
   const n = makeField(menu, "Nome", "text", item ? item.name : "", ""); n.maxLength = 40;
-  const q = makeField(menu, "Quantidade", "text", item ? item.qty : "", "ex.: 2 kg"); q.maxLength = 20;
-  const p = makeField(menu, "Preço estimado", "text", item ? moneyInputText(item.price) : "", "0,00");
+  const q = makeField(menu, "Quantidade", "text", item ? String(item.n).replace(".", ",") : "1", "1"); q.inputMode = "decimal";
+  const u = makeField(menu, "Unidade (un, kg, L, g…)", "text", item ? item.unit : "un", "un"); u.maxLength = 10;
+  const p = makeField(menu, "Preço de cada unidade", "text", item ? moneyInputText(item.unitPrice) : "", "0,00");
+  if (chipBox) {
+    const have = new Set(aux.rancho.items.map(i => i.name.toLowerCase()));
+    RANCHO_OPTIONAL.filter(o => !have.has(o[0].toLowerCase())).forEach(([name, qn, unit, up]) => {
+      const c = document.createElement("button"); c.type = "button"; c.textContent = name;
+      c.addEventListener("click", () => { n.value = name; q.value = String(qn).replace(".", ","); u.value = unit; p.value = moneyInputText(up); });
+      chipBox.appendChild(c);
+    });
+  }
   const err = modalMessage(menu);
   addModalButton(menu, "Salvar", () => {
-    const name = n.value.trim(), price = parseMoneyText(p.value);
+    const name = n.value.trim(), unitPrice = parseMoneyText(p.value), qn = parseFloat(String(q.value).replace(",", "."));
     if (!name) return err("Digite o nome.");
-    if (!(price >= 0)) return err("Preço inválido.");
-    if (item) { item.name = name; item.qty = q.value.trim(); item.price = price; ranchoFit(aux.rancho.items, aux.rancho.budget); }
-    else aux.rancho.items.push({ id: "r" + Date.now().toString(36), name, qty: q.value.trim(), price, prio: 2, done: false, cut: false });
+    if (!(qn > 0)) return err("Quantidade inválida.");
+    if (!(unitPrice >= 0)) return err("Preço inválido.");
+    const unit = u.value.trim() || "un";
+    if (item) { item.name = name; item.n = qn; item.unit = unit; item.unitPrice = unitPrice; item.price = ranchoItemTotal(item); }
+    else { const it = { id: "r" + Date.now().toString(36), name, n: qn, unit, unitPrice, prio: 2, done: false, cut: false }; it.price = ranchoItemTotal(it); aux.rancho.items.push(it); }
+    ranchoFit(aux.rancho.items, aux.rancho.budget);
     auxSave(); ov.remove(); renderRancho(box, overlay);
   });
   if (item) addModalButton(menu, "Apagar item", () => { ov.remove(); ranchoRemove(item, box, overlay); }, "danger");
