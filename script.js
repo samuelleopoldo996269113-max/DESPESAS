@@ -1526,7 +1526,19 @@ function mergeTransactions(incoming) {
     if (raw.type !== "expense" && raw.type !== "income" && raw.type !== "card") return;
     if (!(Number(raw.amount) > 0)) return;
 
-    const tx = { ...raw, amount: Number(raw.amount) };
+    /* Arquivo de backup vem de fora: confere os tipos antes de aceitar, para um arquivo estragado não travar o app. */
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(raw.date) || raw.description.length > 400) return;
+    const tx = { ...raw, amount: Math.min(Number(raw.amount), 1e12) };
+    delete tx.__proto__; delete tx.constructor; delete tx.prototype;
+    tx.description = raw.description.slice(0, 200);
+    if (typeof tx.id !== "string" || tx.id.length > 80) tx.id = "";
+    if (typeof tx.category !== "string" || tx.category.length > 40) tx.category = "geral";
+    if (tx.note !== undefined && (typeof tx.note !== "string" || tx.note.length > 1000)) delete tx.note;
+    if (tx.repeat !== "monthly" && tx.repeat !== "installments") tx.repeat = "none";
+    ["paidMonths", "notReceivedMonths", "skipMonths", "changes"].forEach(k => {
+      if (tx[k] !== undefined && (!Array.isArray(tx[k]) || tx[k].length > 1200)) delete tx[k];
+    });
+    ["partial", "lentAmt"].forEach(k => { if (tx[k] !== undefined && !(Number(tx[k]) >= 0)) delete tx[k]; });
     const existing = ids.has(tx.id) ? transactions.find(item => item.id === tx.id) : bySignature.get(txSignature(tx));
 
     if (existing) {
@@ -1577,6 +1589,11 @@ function applyImportedData(data) {
     p.vaults.forEach(v => {
       if (!priv.vaults.some(x => x.id === v.id) && priv.vaults.length < MAX_VAULTS) priv.vaults.push(v);
     });
+    p.contacts.forEach(c => {
+      if (!priv.contacts.some(x => x.id === c.id) && priv.contacts.length < 60) priv.contacts.push(c);
+    });
+    if (!priv.plan.income && !priv.plan.fixed.length && !priv.plan.goals.length) priv.plan = p.plan;
+    if (!priv.aux.house && !priv.aux.rancho.items.length && !priv.aux.income.length) { priv.aux = p.aux; try { aux = priv.aux; } catch {} }
     p.merges.forEach(m => {
       const busy = priv.merges.some(x => x.id === m.id ||
         (x.month === m.month && x.ids.some(id => m.ids.includes(id))));

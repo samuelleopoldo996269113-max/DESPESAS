@@ -908,12 +908,41 @@ document.getElementById("exportCsvButton").addEventListener("click", exportCsv);
 const PRIV_KEY = "minhasDespesasPriv";
 const CRYPTO_KEY_NAME = "minhasDespesasCripto";
 const SHORTCUT_KEY = "minhasDespesasAtalho";
-const PBKDF2_ITER = 200000;
+const PBKDF2_ITER = 600000; /* novas proteções; as já criadas guardam o próprio número e continuam abrindo */
 const MAX_VAULTS = 20;
 const RELOCK_MS = 60000;
 
 /* Dados novos (saldo inicial, orçamentos e cofres). As despesas continuam em "minhasDespesas". */
-const priv = { initialBalance: 0, budgets: {}, vaults: [], merges: [], contacts: [], plan: { income: 0, fixed: [], goals: [], autoOff: [] } };
+const AUX_DEFAULT = () => ({ house: "", people: 1, meals: 2, income: [], items: [], rancho: { budget: 0, items: [], removed: [], view: "week", weekOf: "" }, reviewDone: 0, reviewSnooze: "" });
+const priv = { initialBalance: 0, budgets: {}, vaults: [], merges: [], contacts: [], plan: { income: 0, fixed: [], goals: [], autoOff: [] }, aux: AUX_DEFAULT() };
+
+/* Respostas do auxiliar financeiro e lista de compras: ficam junto dos dados protegidos (senha, backup e cópias internas). */
+function sanitizeAux(raw) {
+  const out = AUX_DEFAULT();
+  if (!raw || typeof raw !== "object") return out;
+  const str = (x, n) => (typeof x === "string" ? x.slice(0, n) : "");
+  const num = (x, lo, hi, d) => { x = Number(x); return isFinite(x) ? Math.min(hi, Math.max(lo, x)) : d; };
+  out.house = str(raw.house, 12);
+  out.people = Math.round(num(raw.people, 1, 10, 1));
+  out.meals = Math.round(num(raw.meals, 1, 4, 2));
+  out.reviewDone = Math.round(num(raw.reviewDone, 0, 3000, 0));
+  out.reviewSnooze = str(raw.reviewSnooze, 10);
+  if (Array.isArray(raw.income)) raw.income.slice(0, 4).forEach(x => { if (x && typeof x === "object") out.income.push({ name: str(x.name, 40), amount: num(x.amount, 0, 1e9, 0) }); });
+  if (Array.isArray(raw.items)) raw.items.slice(0, 60).forEach(x => { if (x && typeof x === "object" && str(x.name, 40)) out.items.push({ name: str(x.name, 40), amount: num(x.amount, 0, 1e9, 0), kind: x.kind === "act" ? "act" : "fix" }); });
+  const r = raw.rancho && typeof raw.rancho === "object" ? raw.rancho : {};
+  out.rancho.budget = num(r.budget, 0, 1e9, 0);
+  out.rancho.view = r.view === "month" ? "month" : "week";
+  out.rancho.weekOf = str(r.weekOf, 10);
+  if (Array.isArray(r.removed)) out.rancho.removed = r.removed.slice(0, 100).map(x => str(x, 40)).filter(Boolean);
+  if (Array.isArray(r.items)) r.items.slice(0, 150).forEach((x, i) => {
+    if (!x || typeof x !== "object" || !str(x.name, 40)) return;
+    const it = { id: str(x.id, 40) || "r" + i, name: str(x.name, 40), unit: str(x.unit, 10) || "un", prio: Math.round(num(x.prio, 1, 3, 2)), done: !!x.done, cut: !!x.cut, wk: !!x.wk };
+    if (typeof x.n === "number" && typeof x.unitPrice === "number") { it.n = num(x.n, 0, 100000, 1); it.unitPrice = num(x.unitPrice, 0, 1e9, 0); it.price = Math.round(it.n * it.unitPrice * 100) / 100; }
+    else { it.qty = str(x.qty, 20); it.price = num(x.price, 0, 1e9, 0); }
+    out.rancho.items.push(it);
+  });
+  return out;
+}
 
 Object.assign(I18N.pt, {
   searchPh: "Buscar pelo nome...", filters: "Filtros", filterAllCats: "Todas as categorias",
@@ -1063,7 +1092,7 @@ function normalizeText(text) {
 }
 
 function sanitizePriv(raw) {
-  const out = { initialBalance: 0, budgets: {}, vaults: [], merges: [], contacts: [], plan: { income: 0, fixed: [], goals: [], autoOff: [] } };
+  const out = { initialBalance: 0, budgets: {}, vaults: [], merges: [], contacts: [], plan: { income: 0, fixed: [], goals: [], autoOff: [] }, aux: sanitizeAux(raw && raw.aux) };
   if (raw && Array.isArray(raw.contacts)) {
     raw.contacts.slice(0, 60).forEach(c => {
       if (c && typeof c.name === "string" && c.name.trim()) out.contacts.push({ id: typeof c.id === "string" && c.id ? c.id : crypto.randomUUID(), name: c.name.trim().slice(0, 30) });
@@ -1140,6 +1169,8 @@ function applyPriv(raw) {
   priv.merges = p.merges;
   priv.contacts = p.contacts;
   priv.plan = p.plan;
+  priv.aux = p.aux;
+  try { aux = priv.aux; } catch {}
 }
 
 function loadPriv() {

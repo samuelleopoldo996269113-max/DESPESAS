@@ -2868,16 +2868,23 @@ Object.assign(I18N.pt, { auxBtn: "🤝 Auxiliar financeiro", ranchoBtn: "🛒 Ra
 Object.assign(I18N.en, { auxBtn: "🤝 Financial helper", ranchoBtn: "🛒 Groceries and shopping list" });
 Object.assign(I18N.es, { auxBtn: "🤝 Asistente financiero", ranchoBtn: "🛒 Compras y lista del mercado" });
 
-const AUX_KEY = "minhasDespesasAux";
-let aux = { house: "", people: 1, income: [], items: [], rancho: { budget: 0, items: [] } };
-try {
-  const raw = JSON.parse(localStorage.getItem(AUX_KEY) || "null");
-  if (raw && typeof raw === "object") aux = Object.assign(aux, raw);
-  if (!Array.isArray(aux.items)) aux.items = [];
-  if (!Array.isArray(aux.income)) aux.income = [];
-  if (!aux.rancho || !Array.isArray(aux.rancho.items)) aux.rancho = { budget: 0, items: [] };
-} catch {}
-function auxSave() { try { localStorage.setItem(AUX_KEY, JSON.stringify(aux)); } catch {} }
+const AUX_KEY = "minhasDespesasAux"; /* só para migrar o que já estava salvo; agora tudo fica em priv.aux */
+let aux = priv.aux;
+function migrateAuxLegacy() {
+  try {
+    const legacy = localStorage.getItem(AUX_KEY);
+    if (legacy === null) return;
+    if (hasEnvelope() && !cryptoKey) return; /* protegido e bloqueado: migra depois de destravar */
+    const old = sanitizeAux(JSON.parse(legacy));
+    const empty = !priv.aux.house && !priv.aux.rancho.items.length && !priv.aux.income.length;
+    if (empty) { priv.aux = old; aux = priv.aux; saveData(); }
+    localStorage.removeItem(AUX_KEY);
+  } catch {}
+}
+migrateAuxLegacy();
+const oldApplyPriv = applyPriv;
+applyPriv = function (raw) { oldApplyPriv(raw); migrateAuxLegacy(); };
+function auxSave() { saveData(); }
 const auxMoney = v => money(Number(v) || 0);
 
 /* Itens básicos do rancho (para 1 pessoa por mês). prio 1 = essencial, maior número = corta primeiro. */
@@ -3599,4 +3606,10 @@ function openLendModal(tx) {
     saveData(); render(); overlay.remove();
   });
   addModalButton(menu, t("cancel") || "Cancelar", () => overlay.remove(), "cancel");
+}
+
+
+/* Registra o service worker (permite instalar e abrir sem internet). Fica aqui, e não dentro do index.html, para a política de segurança bloquear scripts soltos na página. */
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => { navigator.serviceWorker.register("sw.js").catch(() => {}); });
 }
