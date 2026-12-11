@@ -1,9 +1,13 @@
 {
+  "id": "/DESPESAS/",
   "name": "1° Passo",
   "short_name": "1° Passo",
   "description": "Controle de despesas simples: contas, cartões e vencimentos.",
   "lang": "pt-BR",
-  "categories": ["finance", "productivity"],
+  "categories": [
+    "finance",
+    "productivity"
+  ],
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
@@ -28,6 +32,29 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "screenshots/tela-1.png",
+      "sizes": "1080x1920",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "1° Passo: suas despesas do mês"
+    },
+    {
+      "src": "screenshots/tela-2.png",
+      "sizes": "1080x1920",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "2° Passo: lista de compras e organização"
+    },
+    {
+      "src": "screenshots/tela-3.png",
+      "sizes": "1080x1920",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "3° Passo: cofres para guardar dinheiro"
     }
   ]
 }
